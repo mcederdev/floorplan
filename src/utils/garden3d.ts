@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Garden, GardenArea } from '../types/architecture';
 import { getFurnishings, type PlacedFurnishing } from './furnishings';
 import { buildFurnishings } from './furnishings3d';
+import { addPaving, buildCarport, type CarportMaterials } from './carport3d';
 import { getBedPlants, isPoolInDeck } from './garden';
 import type { PlanRect } from './geometry';
 import { mergePieces, noise, Piece } from './piece3d';
@@ -214,6 +215,23 @@ export function clearView(root: THREE.Object3D, camera: THREE.Vector3, target: T
   });
 }
 
+const ROAD_WIDTH = 4.6;
+const ROAD_VERGE = 1.4;
+const ROAD_LENGTH = 240;
+
+/** The road past the plot, on the side where a drive reaches the edge */
+function getRoad(garden: Garden) {
+  const paving = garden.areas.filter((a) => a.kind === 'paving');
+  for (const out of [1, -1]) {
+    const edge = out > 0 ? garden.y + garden.depth : garden.y;
+    const drives = paving.filter((a) => Math.abs((out > 0 ? a.y + a.depth : a.y) - edge) < 0.1);
+    if (drives.length) {
+      return { out, drives, x: garden.x + garden.width / 2, y: edge + out * (ROAD_VERGE + ROAD_WIDTH / 2) };
+    }
+  }
+  return undefined;
+}
+
 /** Trees beyond the hedge. The side towards the pool keeps a gap, so the view of the house stays free. */
 function getSurroundings(garden: Garden) {
   const trees: { x: number; y: number; kind: 'pine' | 'birch'; size: number }[] = [];
@@ -222,6 +240,9 @@ function getSurroundings(garden: Garden) {
     [-4, 0.08, 'pine', 4.6], [-6.5, 0.24, 'birch', 4.4], [-4.2, 0.42, 'pine', 4.2], [-7, 0.6, 'pine', 5],
     [-4.4, 0.78, 'birch', 4.2], [-6, 0.95, 'pine', 4.6],
   ];
+  const road = getRoad(garden);
+  // Trees on the side of the road stand beyond it
+  const past = (side: number) => (road?.out === side ? ROAD_VERGE + ROAD_WIDTH + 0.6 : 0);
   const place = (px: number, py: number, kind: 'pine' | 'birch', size: number) => trees.push({ x: px, y: py, kind, size });
   for (const [out, along, kind, size] of around) {
     place(x + out, y + d * along, kind, size);
@@ -230,8 +251,8 @@ function getSurroundings(garden: Garden) {
   for (const [along, out, kind, size] of [
     [0.04, 4, 'birch', 4.4], [0.16, 6.5, 'pine', 5], [0.88, 5, 'pine', 4.6], [0.98, 4, 'birch', 4.2],
   ] as const) {
-    place(x + w * along, y - out, kind, size);
-    place(x + w * along, y + d + out, kind, size);
+    place(x + w * along, y - out - past(-1), kind, size);
+    place(x + w * along, y + d + out + past(1), kind, size);
   }
   return trees;
 }
@@ -240,18 +261,30 @@ export function buildGarden(
   garden: Garden,
   deckHeight: number,
   terraces: PlanRect[],
-  deckMaterial: THREE.Material
+  materials: CarportMaterials & { deck: THREE.Material }
 ): THREE.Group {
   const group = new THREE.Group();
   const pools = garden.areas.filter((a) => a.kind === 'pool');
   const decks = garden.areas.filter((a) => a.kind === 'deck');
-  for (const deck of decks) group.add(buildDeck(deck, deckHeight, pools, deckMaterial));
+  for (const deck of decks) group.add(buildDeck(deck, deckHeight, pools, materials.deck));
   for (const pool of pools) {
     const inDeck = isPoolInDeck(garden, pool);
     group.add(buildPool(pool, inDeck ? deckHeight : 0.03, inDeck));
   }
 
+  for (const a of garden.areas) if (a.kind === 'carport') group.add(buildCarport(a, materials));
+
   const entries: { piece: Piece; place: THREE.Matrix4 }[] = [];
+  const road = getRoad(garden);
+  if (road) {
+    const piece = new Piece();
+    piece.box('#6F7073', [ROAD_LENGTH, 0.05, ROAD_WIDTH], [0, 0, 0]);
+    // The drive carries on over the verge to the road
+    for (const drive of road.drives) {
+      piece.box('#8A8B8D', [drive.width, 0.05, ROAD_VERGE], [drive.x + drive.width / 2 - road.x, 0.004, -road.out * (ROAD_WIDTH + ROAD_VERGE) / 2]);
+    }
+    entries.push({ piece, place: new THREE.Matrix4().setPosition(road.x, 0, road.y) });
+  }
   for (const area of garden.areas) {
     const piece = new Piece();
     const { width: w, depth: d } = area;
@@ -269,6 +302,10 @@ export function buildGarden(
           piece.box(['#8E8578', '#B9B0A0', '#7C746A'][i % 3], [size * 1.4, 0.015, size], [(noise(i, 1) - 0.5) * (w - 0.1), 0.033, (noise(i, 2) - 0.5) * (d - 0.1)], 'matte', [0, i, 0]);
         }
       }
+      entries.push({ piece, place: new THREE.Matrix4().setPosition(area.x + w / 2, 0, area.y + d / 2) });
+    }
+    if (area.kind === 'paving') {
+      addPaving(piece, w, d);
       entries.push({ piece, place: new THREE.Matrix4().setPosition(area.x + w / 2, 0, area.y + d / 2) });
     }
     if (area.kind === 'bed') {

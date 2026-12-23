@@ -80,6 +80,7 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   'stepping-stones': { label: 'Gångstenar', width: 0.6, depth: 3, layer: 'rug' },
   'garden-light': { label: 'Trädgårdslampa', width: 0.16, depth: 0.16, layer: 'floor' },
   boulder: { label: 'Stenblock', width: 0.8, depth: 0.8, layer: 'floor' },
+  car: { label: 'Bil', width: 1.86, depth: 4.6, layer: 'floor' },
   hedge: { label: 'Häck', width: 4, depth: 0.7, layer: 'floor' },
   birch: { label: 'Björk', width: 3.6, depth: 3.6, layer: 'ceiling' },
   pine: { label: 'Gran', width: 3.4, depth: 3.4, layer: 'ceiling' },

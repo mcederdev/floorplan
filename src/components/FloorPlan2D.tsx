@@ -52,6 +52,7 @@ import {
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getStairwellWalls,
   snap,
 } from '../utils/geometry';
 import { getFurnishings } from '../utils/furnishings';
@@ -676,10 +677,16 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     if (!drag) frameRef.current = bounds;
     const frame = frameRef.current;
     const fitX = (frame.minX - pad) * SCALE;
-    const fitY = (frame.minY - pad) * SCALE;
+    // The width is written on the side away from the terrace
+    const houseMidY = getBounds(floorRooms).minY + getBounds(floorRooms).depth / 2;
+    const terraceNorth =
+      !activeTerraces.length ||
+      activeTerraces.some((t) => t.y + t.depth / 2 < houseMidY);
+    const extra = garden && !showPlot ? 0.5 : 0;
+    const fitY = (frame.minY - pad - (terraceNorth ? 0 : extra)) * SCALE;
     const fitW = (frame.width + pad * 2) * SCALE;
-    // Room for the dimension line south of the beds
-    const fitH = (frame.depth + pad * 2 + (garden && !showPlot ? 0.5 : 0)) * SCALE;
+    // Room for the dimension line beyond the beds
+    const fitH = (frame.depth + pad * 2 + extra) * SCALE;
     const viewW = fitW / view.zoom;
     const viewH = fitH / view.zoom;
     const viewX = fitX + (fitW - viewW) / 2 + view.dx;
@@ -953,7 +960,11 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     const houseBounds = useMemo(() => getBounds(floorRooms), [floorRooms]);
     // Dimension lines stand clear of the pool and the beds in a garden
     const dimX = houseBounds.minX - (garden ? 1.6 : 0.95);
-    const dimY = garden ? houseBounds.maxY + 1.65 : bounds.minY - 0.95;
+    const dimY = !garden
+      ? bounds.minY - 0.95
+      : terraceNorth
+        ? houseBounds.maxY + 1.65
+        : houseBounds.minY - 1.65;
 
     return (
       <div className="flex flex-col h-full w-full bg-[#FBFCFD] relative select-none">
@@ -1898,9 +1909,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const railX = st.glassRailingSide === (isRot ? 'west' : 'east') ? sx + sw : sx;
                 const cxS = sx + sw / 2;
                 const cyS = sy + sd / 2;
-                const shellB = getBounds(getShellRooms(project));
-                const showExtEast = activeFloor === 2 && Math.abs(st.x + st.width - shellB.maxX) < 0.15;
-                const showExtSouth = activeFloor === 2 && Math.abs(st.y + st.depth - shellB.maxY) < 0.15;
+                const outer = activeFloor === 2 ? getStairwellWalls(project, st) : [];
                 return (
                   <g key={st.id} pointerEvents="none" data-obstacle>
                     <g transform={isRot ? `rotate(180 ${cxS} ${cyS})` : undefined}>
@@ -1973,12 +1982,18 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       {activeFloor === 1 ? 'Upp' : 'Ner'}
                     </text>
                     {/* Exterior corner walls enclosing stairwell on Plan 2 */}
-                    {showExtEast && (
-                      <line x1={sx + sw} y1={sy} x2={sx + sw} y2={sy + sd} stroke="#1D2025" strokeWidth={9} strokeLinecap="square" />
-                    )}
-                    {showExtSouth && (
-                      <line x1={sx} y1={sy + sd} x2={sx + sw} y2={sy + sd} stroke="#1D2025" strokeWidth={9} strokeLinecap="square" />
-                    )}
+                    {outer.map((side) => (
+                      <line
+                        key={side}
+                        x1={side === 'east' ? sx + sw : sx}
+                        y1={side === 'south' ? sy + sd : sy}
+                        x2={side === 'west' ? sx : sx + sw}
+                        y2={side === 'north' ? sy : sy + sd}
+                        stroke="#1D2025"
+                        strokeWidth={9}
+                        strokeLinecap="square"
+                      />
+                    ))}
                   </g>
                 );
               }

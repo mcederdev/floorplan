@@ -9,6 +9,7 @@ import type {
   Room,
   RoomType,
   Skylight,
+  Staircase,
   Terrace,
   WallSide,
 } from '../types/architecture';
@@ -611,6 +612,11 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
   };
 }
 
+/** Turns house and garden half a turn, without mirroring anything */
+export function turnProjectAround(project: HouseProject): HouseProject {
+  return { ...mirrorProjectVertically(mirrorProjectHorizontally(project)), updatedAt: project.updatedAt };
+}
+
 // ---------------------------------------------------------------------------
 // Building shell shared by the 3D model, the facade drawings and the area figures
 // ---------------------------------------------------------------------------
@@ -618,6 +624,26 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
 export const PLINTH_H = 0.38;
 export const FLOOR_SLAB_H = 0.26;
 export const WALL_THICK = 0.24;
+
+/** Sides where a stairwell outside the rooms of the upper floor needs outer walls of its own there */
+export function getStairwellWalls(project: HouseProject, st: Staircase): WallSide[] {
+  const inside = [...getFloorRooms(project, 2), ...(project.voids ?? [])].some(
+    (r) =>
+      r.x <= st.x + 0.1 &&
+      r.x + r.width >= st.x + st.width - 0.1 &&
+      r.y <= st.y + 0.1 &&
+      r.y + r.depth >= st.y + st.depth - 0.1
+  );
+  if (inside || !hasSecondFloor(project)) return [];
+  const b = getBounds(getShellRooms(project));
+  const gaps: Record<WallSide, number> = {
+    north: st.y - b.minY,
+    south: st.y + st.depth - b.maxY,
+    west: st.x - b.minX,
+    east: st.x + st.width - b.maxX,
+  };
+  return (Object.keys(gaps) as WallSide[]).filter((side) => Math.abs(gaps[side]) < 0.15);
+}
 
 /** Height above ground where the outer walls end and the roof starts */
 export function getEaveHeight(project: HouseProject, twoStory = hasSecondFloor(project)): number {

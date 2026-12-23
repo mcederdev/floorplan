@@ -13,6 +13,22 @@ export function getDeckParts(garden: Garden) {
   return garden.areas.filter((a) => a.kind === 'deck').flatMap((a) => subtractRects(a, pools));
 }
 
+/** Depth of the storeroom at the back of a carport */
+export function getStorageDepth(carport: GardenArea): number {
+  return Math.min(carport.storage ?? 0, carport.depth * 0.6);
+}
+
+/** The storeroom of a carport and the open part where the cars stand */
+export function getCarportParts(carport: GardenArea) {
+  const { x, y, width, depth } = carport;
+  const back = getStorageDepth(carport);
+  const north = carport.facing === 'north';
+  return {
+    storage: { x, y: north ? y + depth - back : y, width, depth: back },
+    parking: { x, y: north ? y : y + back, width, depth: depth - back },
+  };
+}
+
 /** True when a pool lies in a deck, so its edge is level with the boards */
 export function isPoolInDeck(garden: Garden, pool: GardenArea): boolean {
   return garden.areas.some(
@@ -80,7 +96,12 @@ export function flipGarden(
   if (!garden) return undefined;
   const turn = <T extends { x: number; y: number; width: number; depth: number }>(a: T): T =>
     axis === 'x' ? { ...a, x: cm(flip(a.x, a.width)) } : { ...a, y: cm(flip(a.y, a.depth)) };
+  const turnArea = (a: GardenArea): GardenArea => ({
+    ...turn(a),
+    ...(axis === 'x' && a.screen && { screen: a.screen === 'west' ? 'east' : 'west' }),
+    ...(axis === 'y' && a.facing && { facing: a.facing === 'north' ? 'south' : 'north' }),
+  });
   const furniture: Furnishing[] | undefined = flipFurniture(garden, axis);
-  return { ...turn(garden), areas: garden.areas.map(turn), furniture };
+  return { ...turn(garden), areas: garden.areas.map(turnArea), furniture };
 }
 

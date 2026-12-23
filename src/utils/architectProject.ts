@@ -171,11 +171,16 @@ export function sanitizeArchitectProject(
       ...size,
       areas: list(g.areas, 24).map((a, i) => ({
         id: text(a.id, `tradgard-${i}`),
-        kind: oneOf(a.kind, ['deck', 'pool', 'gravel', 'bed'], 'gravel'),
+        kind: oneOf(a.kind, ['deck', 'pool', 'gravel', 'bed', 'paving', 'carport'], 'gravel'),
         ...(typeof a.label === 'string' && { label: text(a.label, '') }),
         ...box(a, 0.4, 40),
         ...(a.kind === 'bed' && {
           planting: oneOf(a.planting, ['grasses', 'lavender', 'flowers', 'shrubs'], 'flowers'),
+        }),
+        ...(a.kind === 'carport' && {
+          facing: oneOf(a.facing, ['north', 'south'], 'south'),
+          screen: oneOf(a.screen, ['west', 'east'], 'west'),
+          storage: Math.min(6, Math.max(0, Number(a.storage) || 0)),
         }),
       })),
       furniture: cleanFurniture(g, size, base?.garden, 120, 80),
