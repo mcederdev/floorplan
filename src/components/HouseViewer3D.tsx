@@ -8,7 +8,7 @@ import React, {
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Play, Sun, X } from 'lucide-react';
 import {
   FACADE_META,
   ROOF_TYPE_LABELS,
@@ -78,6 +78,7 @@ import {
 import { getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
 import { buildFurnishings } from '../utils/furnishings3d';
 import { getDeckHeight } from '../utils/garden';
+import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
@@ -286,6 +287,33 @@ function buildPineTree(scale = 1, seed = 1): THREE.Group {
   return g;
 }
 
+/** Light for a sun at any height, blended from the presets */
+function getStudyLight(elevation: number): (typeof SUN_CONFIG)[SunPreset] {
+  const stops: [number, SunPreset][] = [[-5, 'dusk'], [4, 'golden'], [28, 'noon']];
+  const next = elevation < stops[1][0] ? 1 : 2;
+  const [e0, p0] = stops[next - 1];
+  const [e1, p1] = stops[next];
+  const a = SUN_CONFIG[p0];
+  const b = SUN_CONFIG[p1];
+  const t = Math.min(1, Math.max(0, (elevation - e0) / (e1 - e0)));
+  const mix = (x: number, y: number) => x + (y - x) * t;
+  const blend = (x: number, y: number) => new THREE.Color(x).lerp(new THREE.Color(y), t).getHex();
+  return {
+    ...b,
+    sky: blend(a.sky, b.sky),
+    fog: blend(a.fog, b.fog),
+    sunColor: blend(a.sunColor, b.sunColor),
+    sunIntensity: elevation <= 0 ? 0 : mix(a.sunIntensity, b.sunIntensity) * 1.7 * Math.min(1, elevation / 4),
+    hemiSky: blend(a.hemiSky, b.hemiSky),
+    hemiGround: blend(a.hemiGround, b.hemiGround),
+    // Less light from around, so that the shadows are easy to read
+    hemiIntensity: mix(a.hemiIntensity, b.hemiIntensity) * 0.55,
+    interiorGlow: mix(a.interiorGlow, b.interiorGlow),
+    reflections: mix(a.reflections, b.reflections) * 0.38,
+  };
+}
+
+const TOUR_SECONDS = 6;
 const GROUND_RADIUS = 115;
 
 // Module-level scratch vectors to avoid GC in animation/render transitions
@@ -306,6 +334,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const envTreesGroupRef = useRef<THREE.Group | null>(null);
     const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
     const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+    /** How brightly windows and pool shine at the chosen time */
+    const glowRef = useRef(SUN_CONFIG.noon.interiorGlow);
     const windowGlowMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
     const requestRenderRef = useRef<() => void>(() => {});
     const isSoftwareGlRef = useRef(false);
@@ -323,6 +353,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     });
 
     const [sunPreset, setSunPreset] = useState<SunPreset>('noon');
+    /** Sun study: a day and a time on the clock, instead of one of the presets */
+    const [study, setStudy] = useState<{ season: Season; clock: number } | null>(null);
+    const [tourStep, setTourStep] = useState<number | null>(null);
+    const tourRef = useRef(false);
+    tourRef.current = tourStep !== null;
     const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
@@ -405,7 +440,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       keyLight.shadow.camera.bottom = -d;
       keyLight.shadow.bias = -0.0005;
       keyLight.shadow.normalBias = 0.03;
-      scene.add(keyLight);
+      scene.add(keyLight, keyLight.target);
 
       const rimLight = new THREE.DirectionalLight(0xd2e2f7, 0.5);
       rimLight.position.set(-20, 12, -24);
@@ -528,7 +563,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             const distP = camera.position.distanceTo(_camTargetPos);
             const distT = controls.target.distanceTo(_camTargetLook);
             if (distP > 0.12 || distT > 0.08) {
-              const alpha = isSoftwareGl ? 1 : 0.12;
+              const alpha = isSoftwareGl ? 1 : tourRef.current ? 0.045 : 0.12;
               camera.position.lerp(_camTargetPos, alpha);
               controls.target.lerp(_camTargetLook, alpha);
               renderDirty = true;
@@ -562,6 +597,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       controls.addEventListener('start', () => {
         cameraTransitionRef.current.active = false;
+        // Whoever takes hold of the model wants to look around on their own
+        if (tourRef.current) setTourStep(null);
       });
       controls.addEventListener('change', () => requestRender());
 
@@ -671,7 +708,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         transparent: true,
         opacity: 0.62,
         emissive: 0xffd599,
-        emissiveIntensity: SUN_CONFIG[sunPreset].interiorGlow,
+        emissiveIntensity: glowRef.current,
       });
       windowGlowMatsRef.current.push(glassMat);
 
@@ -1773,7 +1810,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         houseGroup.add(garden);
         garden.traverse((o) => {
           if (!(o instanceof THREE.Mesh) || o.material.name !== POOL_WATER) return;
-          o.material.emissiveIntensity = SUN_CONFIG[sunPreset].interiorGlow;
+          o.material.emissiveIntensity = glowRef.current;
           windowGlowMatsRef.current.push(o.material);
         });
       }
@@ -3112,12 +3149,24 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const key = keyLightRef.current;
       const hemi = hemiLightRef.current;
       if (!scene || !key || !hemi) return;
-      const cfg = SUN_CONFIG[sunPreset];
+      const sun = study && getSun(study.season, study.clock);
+      const cfg = sun ? getStudyLight(sun.elevation) : SUN_CONFIG[sunPreset];
       scene.background = new THREE.Color(cfg.sky);
       scene.fog = new THREE.Fog(cfg.fog, 42, 115);
       key.color.setHex(cfg.sunColor);
       key.intensity = cfg.sunIntensity;
-      key.position.set(...cfg.sunPos);
+      if (sun) {
+        const { cx, cz } = boundsCenterRef.current;
+        key.target.position.set(cx, 0, cz - 2);
+        key.position.set(cx + sun.x * 60, Math.max(0.5, sun.z * 60), cz - 2 + sun.y * 60);
+        key.shadow.camera.far = 130;
+      } else {
+        key.target.position.set(0, 0, 0);
+        key.position.set(...cfg.sunPos);
+        key.shadow.camera.far = 90;
+      }
+      key.target.updateMatrixWorld();
+      key.shadow.camera.updateProjectionMatrix();
       hemi.color.setHex(cfg.hemiSky);
       hemi.groundColor.setHex(cfg.hemiGround);
       hemi.intensity = cfg.hemiIntensity;
@@ -3125,8 +3174,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       for (const m of windowGlowMatsRef.current) {
         m.emissiveIntensity = cfg.interiorGlow;
       }
+      glowRef.current = cfg.interiorGlow;
       requestRenderRef.current();
-    }, [sunPreset]);
+    }, [sunPreset, study]);
 
     // 4. Cutaway roof lift slider
     useEffect(() => {
@@ -3265,6 +3315,67 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       setGlassPct(pct);
     }
 
+    const terrace = project.terraces.find((t) => (t.floor ?? 1) === 1);
+    const sunNow = study && getSun(study.season, study.clock);
+    const sunSpots = !sunNow
+      ? []
+      : [
+          ...(pool ? [{ label: 'Poolen', share: getSunShare(project, pool, sunNow) }] : []),
+          ...(terrace ? [{ label: 'Altanen', share: getSunShare(project, terrace, sunNow) }] : []),
+        ];
+
+    /** Stops of the guided tour: what to show and what to say about it */
+    const tour: { text: string; run: () => void }[] = [
+      { text: `${project.name} från söder`, run: () => goToCamera('overview') },
+      { text: 'Entrén', run: () => goToCamera('entrance') },
+      ...(livingRoom ? [{ text: 'Vardagsrummet', run: () => goToCamera('living') }] : []),
+      ...(mediaWall ? [{ text: 'Tv-väggen med surroundljud', run: () => goToCamera('media') }] : []),
+      ...(upperVoid ? [{ text: 'Utsikt från galleriet på plan 2', run: () => goToCamera('gallery') }] : []),
+      ...(glassWall
+        ? [
+            {
+              text: 'Glasväggen öppnas mot altanen',
+              run: () => {
+                goToCamera('glass');
+                setGlassPct(100);
+              },
+            },
+          ]
+        : [{ text: 'Baksidan', run: () => goToCamera('garden') }]),
+      ...(pool ? [{ text: 'Poolen och soldäcket', run: () => goToCamera('pool') }] : []),
+      ...(project.garden ? [{ text: 'Hela trädgården', run: () => goToCamera('plot') }] : []),
+      {
+        text: 'Kväll',
+        run: () => {
+          goToCamera(pool ? 'pool' : 'garden');
+          setSunPreset('dusk');
+        },
+      },
+    ];
+
+    function startTour() {
+      setStudy(null);
+      setSunPreset('noon');
+      setStoryFilter('all');
+      setShowRoof(true);
+      setCutawayPct(0);
+      setGlassPct(0);
+      setTourStep(0);
+    }
+
+    useEffect(() => {
+      if (tourStep === null) return;
+      const stop = tour[tourStep];
+      if (!stop) {
+        setTourStep(null);
+        return;
+      }
+      stop.run();
+      const timer = window.setTimeout(() => setTourStep(tourStep + 1), TOUR_SECONDS * 1000);
+      return () => window.clearTimeout(timer);
+      // The stops follow the project; only a new step moves the tour on
+    }, [tourStep]);
+
     return (
       <div className="relative h-full w-full overflow-hidden bg-[#D6E4F2]">
         {/* Isolated WebGL mount container */}
@@ -3369,26 +3480,125 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center"
           style={{ maxWidth: 'min(920px, 94vw)' }}
         >
-          <button
-            onClick={() => setDockCollapsed((c) => !c)}
-            className="mb-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-t-md bg-[#17191D]/85 text-white text-[11px] font-medium hover:bg-[#17191D] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" />
-                Visa kontroller
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" />
-                Dölj kontroller
-              </>
-            )}
-          </button>
+          {study && sunNow && (
+            <div className="mb-2 w-full max-w-[440px] rounded-xl border border-[#DADDE2] bg-white px-4 py-3 shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  {(Object.keys(SEASONS) as Season[]).map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setStudy({ ...study, season: s })}
+                      aria-pressed={study.season === s}
+                      className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                        study.season === s ? 'bg-[#17191D] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                      }`}
+                    >
+                      {SEASONS[s].label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => setStudy(null)}
+                  title="Stäng solstudien"
+                  className="p-1 text-[#555B66] hover:text-[#17191D] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="mt-2 flex items-center gap-3">
+                <span className="w-11 text-sm font-semibold font-mono-tabular text-[#17191D]">
+                  {formatClock(study.clock)}
+                </span>
+                <input
+                  type="range"
+                  min={4}
+                  max={22}
+                  step={0.25}
+                  value={study.clock}
+                  onChange={(e) => setStudy({ ...study, clock: Number(e.target.value) })}
+                  className="flex-1 min-w-0 accent-[#274C77] cursor-pointer"
+                  aria-label="Klockslag"
+                />
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#555B66]">
+                {sunNow.elevation <= 0.5
+                  ? 'Solen är nere.'
+                  : sunSpots.length > 0
+                  ? sunSpots.map((s) => `${s.label} ${Math.round(s.share * 100)} % sol`).join(' · ')
+                  : `Solen står ${Math.round(sunNow.elevation)}° över horisonten.`}
+              </p>
+              <p className="text-[11px] text-[#7A818C]">Räknat för Stockholm med husets skugga, inte trädens.</p>
+            </div>
+          )}
+          {tourStep !== null && tour[tourStep] && (
+            <div className="mb-2 flex items-center gap-3 rounded-xl bg-[#17191D]/90 px-4 py-2.5 text-white shadow-lg">
+              <span className="text-[11px] font-mono-tabular opacity-70">
+                {tourStep + 1}/{tour.length}
+              </span>
+              <span className="text-sm font-medium" aria-live="polite">{tour[tourStep].text}</span>
+              <button
+                onClick={() => setTourStep(tourStep + 1)}
+                className="px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                Nästa
+              </button>
+              <button
+                onClick={() => setTourStep(null)}
+                title="Avsluta rundturen"
+                className="p-1 opacity-80 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {tourStep === null && (
+            <button
+              onClick={() => setDockCollapsed((c) => !c)}
+              className="mb-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-t-md bg-[#17191D]/85 text-white text-[11px] font-medium hover:bg-[#17191D] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {dockCollapsed ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  Visa kontroller
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Dölj kontroller
+                </>
+              )}
+            </button>
+          )}
 
-          {!dockCollapsed && (
+          {!dockCollapsed && tourStep === null && (
             <div className="w-full overflow-x-auto bg-[#FFFFFF]/96 border border-[#DADDE2] rounded-xl shadow-lg px-4 py-3">
               <div className="flex items-center gap-5 min-w-max">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={startTour}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap bg-[#274C77] text-white hover:bg-[#1E3B5C] cursor-pointer transition-colors"
+                  >
+                    <Play className="w-3 h-3" />
+                    Rundtur
+                  </button>
+                  <button
+                    onClick={() => {
+                      setTourStep(null);
+                      setStudy(study ? null : { season: 'summer', clock: 15 });
+                      if (!study) goToCamera(project.garden ? 'plot' : 'overview');
+                    }}
+                    aria-pressed={study !== null}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                      study ? 'bg-[#17191D] text-white' : 'bg-[#F4F5F7] text-[#17191D] hover:bg-[#E7E9ED]'
+                    }`}
+                  >
+                    <Sun className="w-3 h-3" />
+                    Solstudie
+                  </button>
+                </div>
+
+                <div className="h-6 w-px bg-[#E1E4E8]" />
+
                 {/* Roof Cutaway Slider */}
                 <div className="flex items-center gap-2.5">
                   <span className="text-[11px] font-medium text-[#555B66] whitespace-nowrap">
@@ -3460,9 +3670,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   {(Object.keys(SUN_CONFIG) as SunPreset[]).map((sp) => (
                     <button
                       key={sp}
-                      onClick={() => setSunPreset(sp)}
+                      onClick={() => {
+                        setStudy(null);
+                        setSunPreset(sp);
+                      }}
                       className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
-                        sunPreset === sp
+                        !study && sunPreset === sp
                           ? 'bg-[#17191D] text-white'
                           : 'text-[#555B66] hover:bg-[#F0F2F5]'
                       }`}
@@ -3492,7 +3705,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   ).map(([preset, label]) => (
                     <button
                       key={preset}
-                      onClick={() => goToCamera(preset)}
+                      onClick={() => {
+                        setTourStep(null);
+                        goToCamera(preset);
+                      }}
                       className="px-2 py-1 text-[11px] font-medium text-[#17191D] bg-[#F4F5F7] hover:bg-[#E7E9ED] rounded-md whitespace-nowrap cursor-pointer transition-colors"
                     >
                       {label}
