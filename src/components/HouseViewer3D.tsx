@@ -14,6 +14,7 @@ import {
   ROOF_TYPE_LABELS,
   type CameraPreset,
   type FacadeMaterial,
+  type GlassWall,
   type HouseProject,
   type RoofType,
   type SunPreset,
@@ -27,7 +28,14 @@ import {
   WALL_THICK,
   getBalconyRails,
   getChimney,
-  getDiningCenterY,
+  getDiningSet,
+  getGlassPanels,
+  getPocketDepth,
+  getPocketSpan,
+  getVoidWindows,
+  GLASS_WALL_H,
+  VOID_WINDOW_SILL,
+  VOID_WINDOW_TOP,
   getExteriorRuns,
   getFireplaceShape,
   getFloorRooms,
@@ -67,7 +75,7 @@ import {
   buildTable,
   type FurnitureMaterials,
 } from '../utils/furniture3d';
-import { applyMetricUv, buildGableRoof } from '../utils/roof3d';
+import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 export interface HouseViewer3DHandle {
   captureSnapshot: () => string | null;
@@ -292,6 +300,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const hasCenteredRef = useRef(false);
     const cutawayTargetRef = useRef(0);
     const cutawayCurrentRef = useRef(0);
+    const glassTargetRef = useRef(0);
+    const glassCurrentRef = useRef(0);
+    const glassPanelsRef = useRef<{ wall: GlassWall; panels: THREE.Group[] }[]>([]);
     const boundsCenterRef = useRef<{ cx: number; cz: number; size: number }>({
       cx: 8,
       cz: 5,
@@ -299,6 +310,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     });
 
     const [sunPreset, setSunPreset] = useState<SunPreset>('noon');
+    const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
     const [showRoof, setShowRoof] = useState(true);
@@ -480,6 +492,21 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               roofGroupRef.current.visible =
                 showRoofRef.current && cutawayCurrentRef.current < 0.96;
             }
+          }
+
+          // Glass panels sliding towards their new position
+          const diffGlass = glassTargetRef.current - glassCurrentRef.current;
+          if (diffGlass !== 0) {
+            const settled = isSoftwareGl || Math.abs(diffGlass) < 0.003;
+            glassCurrentRef.current = settled
+              ? glassTargetRef.current
+              : glassCurrentRef.current + Math.max(-0.02, Math.min(0.02, diffGlass * 0.16));
+            for (const { wall, panels } of glassPanelsRef.current) {
+              getGlassPanels(wall, glassCurrentRef.current).forEach((panel, i) => {
+                panels[i].position.x = panel.x + panel.width / 2;
+              });
+            }
+            if (!settled) renderDirty = true;
           }
 
           // Smooth camera preset transition
@@ -704,6 +731,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const floorSlabH = FLOOR_SLAB_H;
       const ceilingH = project.ceilingHeight;
 
+      // Panes with a real opening behind them
+      const clearGlassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xcfe2ee,
+        roughness: 0.06,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      });
       const railMat = new THREE.MeshPhysicalMaterial({
         color: 0xc2d8e8,
         roughness: 0.1,
@@ -885,8 +921,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             hob.position.set(room.x + room.width * 0.3, baseY + 0.967, room.y + room.depth - 0.46);
             target.add(hob);
             if (hasDiningArea(room)) {
-              const dining = buildDiningSet(2.2, 0.95, furniture);
-              dining.position.set(room.x + room.width / 2, baseY + 0.027, room.y + getDiningCenterY(room));
+              const set = getDiningSet(room);
+              const dining = buildDiningSet(set, furniture);
+              dining.position.set(room.x + set.x, baseY + 0.027, room.y + set.y);
               target.add(dining);
             }
           } else if (room.type === 'sauna') {
@@ -1403,7 +1440,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             const segEnd = segStart + wallLen;
             const archH = 2.25;
 
-            const archCuts: [number, number][] = [];
+            // Open stretches of the wall and how high they reach
+            const archCuts: [number, number, number][] = [];
             for (const rr of rooms) {
               for (const ao of rr.openings) {
                 if (ao.type !== 'arch') continue;
@@ -1413,7 +1451,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 if (Math.abs(aCoord - wallCoord) > 0.08) continue;
                 const a0 = Math.max(segStart, isHorizWall ? Math.min(aSeg.x1, aSeg.x2) : Math.min(aSeg.y1, aSeg.y2));
                 const a1 = Math.min(segEnd, isHorizWall ? Math.max(aSeg.x1, aSeg.x2) : Math.max(aSeg.y1, aSeg.y2));
-                if (a1 > a0 + 0.05) archCuts.push([a0, a1]);
+                if (a1 > a0 + 0.05) archCuts.push([a0, a1, archH]);
+              }
+            }
+            if (room.floor === 1) {
+              for (const w of project.glassWalls ?? []) {
+                if (w.facing !== side || Math.abs(w.y - wallCoord) > 0.08) continue;
+                const a0 = Math.max(segStart, w.x);
+                const a1 = Math.min(segEnd, w.x + w.width);
+                if (a1 > a0 + 0.05) archCuts.push([a0, a1, GLASS_WALL_H]);
               }
             }
             archCuts.sort((a, b) => a[0] - b[0]);
@@ -1481,12 +1527,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   mat
                 );
                 bar.position.set(isHorizWall ? mid : wallCoord, baseY + y0 + h / 2, isHorizWall ? wallCoord : mid);
+                bar.castShadow = isExt;
                 bar.receiveShadow = true;
                 target.add(bar);
+                if (isExt) addLining(side, wallCoord, p0, p1, baseY + y0, h, target);
               };
-              for (const [a0, a1] of archCuts) {
+              for (const [a0, a1, openH] of archCuts) {
                 addWallBar(cur, a0, 0, ceilingH);
-                addWallBar(a0, a1, archH, ceilingH);
+                addWallBar(a0, a1, openH, ceilingH);
                 cur = a1;
               }
               addWallBar(cur, segEnd, 0, ceilingH);
@@ -1953,27 +2001,58 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           const { side: glassSide, y: glassY, x0: glassX0, x1: glassX1 } = getVoidGlazing(project, v);
           const glassW = glassX1 - glassX0;
           const inset = glassSide === 'north' ? 0.06 : -0.06;
-          for (const [s0, s1] of [
-            [v.x, glassX0],
-            [glassX1, v.x + v.width],
-          ]) {
-            if (s1 - s0 < 0.05) continue;
-            const pier = new THREE.Mesh(
-              new THREE.BoxGeometry(s1 - s0, voidWallH - 0.22, wallThick),
+          const smallWindows = getVoidWindows(v, glassX0, glassX1);
+          const addWallPart = (s0: number, s1: number, y0: number, y1: number) => {
+            if (s1 - s0 < 0.05 || y1 - y0 < 0.05) return;
+            const part = new THREE.Mesh(
+              new THREE.BoxGeometry(s1 - s0, y1 - y0, wallThick),
               extWallMat
             );
-            pier.position.set((s0 + s1) / 2, voidMidY - 0.11, glassY);
-            pier.castShadow = true;
-            pier.receiveShadow = true;
-            floor2Group.add(pier);
-            addLining(glassSide, glassY, s0, s1, voidBaseY, voidWallH, floor2Group);
+            part.position.set((s0 + s1) / 2, (y0 + y1) / 2, glassY);
+            part.castShadow = true;
+            part.receiveShadow = true;
+            floor2Group.add(part);
+            addLining(glassSide, glassY, s0, s1, y0, y1 - y0, floor2Group);
+          };
+          const partTop = voidTopY - 0.22;
+          if (smallWindows.length > 0) {
+            const upperFloorY = plinthH + ceilingH + floorSlabH;
+            const sill = upperFloorY + VOID_WINDOW_SILL;
+            const head = upperFloorY + VOID_WINDOW_TOP;
+            addWallPart(v.x, v.x + v.width, voidBaseY, sill);
+            addWallPart(v.x, v.x + v.width, head, voidTopY);
+            let cur = v.x;
+            for (const [w0, w1] of smallWindows) {
+              addWallPart(cur, w0, sill, head);
+              cur = w1;
+              const mid = (w0 + w1) / 2;
+              const midY = (sill + head) / 2;
+              const addBar = (w: number, h: number, x: number, y: number) => {
+                const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, wallThick + 0.08), trimMat);
+                bar.position.set(x, y, glassY);
+                floor2Group.add(bar);
+              };
+              for (const x of [w0, w1]) addBar(0.07, head - sill + 0.07, x, midY);
+              for (const y of [sill, head]) addBar(w1 - w0 + 0.07, 0.07, mid, y);
+              addBar(0.05, head - sill, mid, midY);
+              const pane = new THREE.Mesh(
+                new THREE.BoxGeometry(w1 - w0, head - sill, 0.05),
+                clearGlassMat
+              );
+              pane.position.set(mid, midY, glassY);
+              floor2Group.add(pane);
+            }
+            addWallPart(cur, v.x + v.width, sill, head);
+          } else {
+            addWallPart(v.x, glassX0, voidBaseY, partTop);
+            addWallPart(glassX1, v.x + v.width, voidBaseY, partTop);
+            const glazing = new THREE.Mesh(
+              new THREE.BoxGeometry(glassW, voidWallH - 0.18, 0.08),
+              glassMat
+            );
+            glazing.position.set(glassX0 + glassW / 2, voidMidY - 0.06, glassY + inset);
+            floor2Group.add(glazing);
           }
-          const glazing = new THREE.Mesh(
-            new THREE.BoxGeometry(glassW, voidWallH - 0.18, 0.08),
-            glassMat
-          );
-          glazing.position.set(glassX0 + glassW / 2, voidMidY - 0.06, glassY + inset);
-          floor2Group.add(glazing);
 
           // Top fascia / header beam along the eave
           const header = new THREE.Mesh(
@@ -1986,7 +2065,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
           // Vertical mullions dividing the tall void window bay
           const bays = Math.max(3, Math.round(glassW / 2.1));
-          for (let b = 0; b <= bays; b++) {
+          for (let b = 0; b <= bays && smallWindows.length === 0; b++) {
             const mx = glassX0 + (b / bays) * glassW;
             const mullion = new THREE.Mesh(
               new THREE.BoxGeometry(0.11, voidWallH, 0.18),
@@ -2514,7 +2593,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             lining: intWallMat,
             ridgeBeam: woodFurnMat,
           },
-          roofGroup
+          roofGroup,
+          project.skylights
         );
       }
 
@@ -2573,6 +2653,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           roofGroup.add(roof);
         }
       });
+
+      for (const s of project.skylights ?? []) {
+        const skylight = buildSkylight(roof, project.roofType, s, {
+          frame: trimMat,
+          lining: intWallMat,
+          glass: clearGlassMat,
+        });
+        if (skylight) roofGroup.add(skylight);
+      }
 
       // Plain chimney for houses without a stove of their own
       if (wings.length > 0 && !project.fireplaces?.length && project.roofType === 'gable') {
@@ -2771,6 +2860,58 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         chimneyParent.add(cap);
       }
 
+      // Sliding glass walls: panels on their own tracks and the wall that hides them
+      glassPanelsRef.current = [];
+      if (storyFilter !== 2) {
+        for (const w of project.glassWalls ?? []) {
+          const inward = w.facing === 'north' ? 1 : -1;
+          const depth = getPocketDepth(w);
+          const [p0, p1] = getPocketSpan(w);
+          const inner = wallThick / 2;
+          const pocket = new THREE.Mesh(
+            new THREE.BoxGeometry(p1 - p0, ceilingH, depth),
+            intWallMat
+          );
+          pocket.position.set((p0 + p1) / 2, plinthH + ceilingH / 2, w.y + (inward * depth) / 2 + inward * 0.02);
+          pocket.receiveShadow = true;
+          houseGroup.add(pocket);
+          // Recessed track in the floor and a lintel over the panels
+          const track = new THREE.Mesh(new THREE.BoxGeometry(w.width, 0.02, depth), trimMat);
+          track.position.set(w.x + w.width / 2, plinthH + 0.025, w.y + (inward * depth) / 2);
+          houseGroup.add(track);
+          const lintel = new THREE.Mesh(
+            new THREE.BoxGeometry(w.width, ceilingH - GLASS_WALL_H, depth - inner),
+            intWallMat
+          );
+          lintel.position.set(
+            w.x + w.width / 2,
+            plinthH + (ceilingH + GLASS_WALL_H) / 2,
+            w.y + inward * (inner + (depth - inner) / 2)
+          );
+          houseGroup.add(lintel);
+
+          const panels = getGlassPanels(w, glassCurrentRef.current).map((panel) => {
+            const group = new THREE.Group();
+            const h = GLASS_WALL_H - 0.05;
+            const width = panel.width + 0.03;
+            const pane = new THREE.Mesh(new THREE.BoxGeometry(width, h, 0.02), clearGlassMat);
+            pane.position.y = h / 2;
+            group.add(pane);
+            for (const s of [-1, 1]) {
+              const stile = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.05), trimMat);
+              stile.position.set(s * (width / 2 - 0.025), h / 2, 0);
+              const rail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, 0.05), trimMat);
+              rail.position.set(0, h / 2 + s * (h / 2 - 0.03), 0);
+              group.add(stile, rail);
+            }
+            group.position.set(panel.x + panel.width / 2, plinthH + 0.035, panel.y);
+            houseGroup.add(group);
+            return group;
+          });
+          glassPanelsRef.current.push({ wall: w, panels });
+        }
+      }
+
       // TV walls with speakers and sofa, and armchairs by the stove
       const floorBase = (floor: 1 | 2) => (floor === 2 ? plinthH + ceilingH + floorSlabH : plinthH);
       for (const m of project.mediaWalls ?? []) {
@@ -2820,8 +2961,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         { dx: -allBounds.width * 0.5 - 6.8, dz: 3.8, kind: 'pine', s: 1.15 },
         { dx: allBounds.width * 0.5 + 5.8, dz: -3.6, kind: 'pine', s: 1.05 },
         { dx: allBounds.width * 0.5 + 6.4, dz: 4.5, kind: 'birch', s: 0.95 },
-        { dx: -3.5, dz: -allBounds.depth * 0.5 - 7.8, kind: 'birch', s: 1.1 },
-        { dx: 6.2, dz: -allBounds.depth * 0.5 - 8.4, kind: 'pine', s: 1.25 },
+        { dx: -11, dz: -allBounds.depth * 0.5 - 7.8, kind: 'birch', s: 1.1 },
+        { dx: 11.5, dz: -allBounds.depth * 0.5 - 8.4, kind: 'pine', s: 1.25 },
         { dx: -allBounds.width * 0.5 - 4.0, dz: allBounds.depth * 0.5 + 5.2, kind: 'birch', s: 0.88 },
       ];
       treeSpots.forEach((sp, i) => {
@@ -2872,8 +3013,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       requestRenderRef.current();
     }, [cutawayPct]);
 
+    useEffect(() => {
+      glassTargetRef.current = glassPct / 100;
+      requestRenderRef.current();
+    }, [glassPct]);
+
     const livingRoom = project.rooms.find((r) => r.floor === 1 && r.type === 'living');
     const mediaWall = project.mediaWalls?.find((m) => m.floor === 1);
+    const glassWall = project.glassWalls?.[0];
     const upperVoid = twoStory ? project.voids?.[0] : undefined;
 
     const entrySide = project.rooms
@@ -2926,6 +3073,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           mediaWall.y + n.y * back - n.x * 1.1
         );
         _camTargetLook.set(mediaWall.x, PLINTH_H + 1.05, mediaWall.y);
+      } else if (preset === 'glass' && glassWall) {
+        const w = glassWall;
+        const out = w.facing === 'north' ? -1 : 1;
+        const mid = w.x + w.width / 2;
+        if (storyFilter === 2) setStoryFilter('all');
+        // Far enough for the whole width to fit in the view, also on a phone held upright
+        const away = Math.max(8.5, (w.width * 0.6) / (Math.tan((fov * Math.PI) / 360) * camera.aspect));
+        _camTargetPos.set(mid + w.width * 0.12, 2.6, w.y + out * away);
+        _camTargetLook.set(mid, 1.9, w.y);
       } else if (preset === 'gallery' && upperVoid) {
         const v = upperVoid;
         fov = 68;
@@ -2944,6 +3100,21 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       }
       cameraTransitionRef.current.active = true;
       requestRenderRef.current();
+    }
+
+    /** Opens or closes the glass wall, first turning to it if it is out of sight */
+    function changeGlass(pct: number) {
+      const camera = cameraRef.current;
+      if (camera && glassWall) {
+        const w = glassWall;
+        const beyond = (camera.position.z - w.y) * (w.facing === 'north' ? 1 : -1);
+        const b = getBounds(getFloorRooms(project, 1));
+        const { x, y, z } = camera.position;
+        const indoors = x > b.minX && x < b.maxX && z > b.minY && z < b.maxY && y < 6;
+        if (beyond > 0 && !indoors && !cameraTransitionRef.current.active) goToCamera('glass');
+      }
+      if (storyFilter === 2) setStoryFilter('all');
+      setGlassPct(pct);
     }
 
     return (
@@ -3006,6 +3177,41 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   </button>
                 </>
               )}
+            </div>
+          )}
+
+          {glassWall && (
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
+              <span className="pl-2 pr-1 text-[11px] font-medium text-[#555B66] whitespace-nowrap">
+                Glasvägg
+              </span>
+              <button
+                onClick={() => changeGlass(0)}
+                aria-pressed={glassPct === 0}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer transition-colors ${
+                  glassPct === 0 ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                }`}
+              >
+                Stängd
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={glassPct}
+                onChange={(e) => changeGlass(Number(e.target.value))}
+                className="w-20 accent-[#274C77] cursor-pointer"
+                aria-label="Hur öppen glasväggen är"
+              />
+              <button
+                onClick={() => changeGlass(100)}
+                aria-pressed={glassPct === 100}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer transition-colors ${
+                  glassPct === 100 ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                }`}
+              >
+                Öppen
+              </button>
             </div>
           )}
         </div>
@@ -3128,6 +3334,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                       ['entrance', 'Entré'],
                       ['garden', 'Altan'],
                       ['top', 'Ovanifrån'],
+                      ...(glassWall ? [['glass', 'Glasväggen']] : []),
                       ...(livingRoom ? [['living', 'Vardagsrum inne']] : []),
                       ...(mediaWall ? [['media', 'Tv-väggen']] : []),
                       ...(upperVoid ? [['gallery', 'Galleriet inne']] : []),

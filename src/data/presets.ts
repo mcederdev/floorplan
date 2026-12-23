@@ -6,14 +6,14 @@ export const PRESET_PROJECTS: HouseProject[] = [
     name: 'Villa Björkhagen',
     style: 'Liggande L-villa i 2 plan',
     description:
-      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, en glasvägg mot altanen som går att öppna helt, takfönster, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
     roofType: 'gable',
     roofPitchDeg: 22,
     ceilingHeight: 2.7,
     facadeMaterial: 'black-timber',
     roofColor: '#2B2E33',
     trimColor: '#1E2024',
-    updatedAt: '2026-12-23T19:30:00Z',
+    updatedAt: '2026-12-23T20:00:00Z',
     rooms: [
       // === PLAN 1 ===
       // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) om plan 2
@@ -32,8 +32,6 @@ export const PRESET_PROJECTS: HouseProject[] = [
           // Ett fönster mellan hörnkaminen och trappan, ett söder om trappan
           { id: 'op-1', side: 'east', type: 'window', offset: 1.6, width: 1.6 },
           { id: 'op-1b', side: 'east', type: 'window', offset: 7.0, width: 1.2 },
-          { id: 'op-2', side: 'north', type: 'sliding-door', offset: 0.15, width: 2.2 },
-          { id: 'op-2b', side: 'north', type: 'window', offset: 3.0, width: 2.6 },
           // Väster om fönstret är söderväggen fönsterlös för tv:n
           { id: 'op-3b', side: 'south', type: 'window', offset: 4.7, width: 2.2 },
         ],
@@ -50,7 +48,6 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floorFinish: 'oak',
         openPlanSides: ['east'],
         openings: [
-          { id: 'op-4', side: 'north', type: 'sliding-door', offset: 0.8, width: 3.0 },
           { id: 'op-5', side: 'south', type: 'window', offset: 1.7, width: 1.8 },
         ],
       },
@@ -321,6 +318,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         width: 11.3,
         depth: 2.2,
         openToRidge: true,
+        glazing: 'windows',
       },
     ],
     staircases: [
@@ -346,6 +344,34 @@ export const PRESET_PROJECTS: HouseProject[] = [
         depth: 0.9,
         corner: 'north-east',
       },
+    ],
+    // Hela sällskapsdelens norrvägg fram till hörnkaminen, med väggficka i köket
+    glassWalls: [
+      {
+        id: 'vb-glasvagg',
+        label: 'Glasvägg',
+        x: 8.13,
+        y: 7.7,
+        width: 9.72,
+        facing: 'north',
+        pocket: 'west',
+        pocketWidth: 1.73,
+        panels: 6,
+      },
+    ],
+    skylights: [
+      // Kök och vardagsrum, genom öppningen upp till nock
+      { id: 'tf-kok-1', x: 8.4, y: 8.45, width: 0.94, depth: 1.3 },
+      { id: 'tf-kok-2', x: 10.2, y: 8.45, width: 0.94, depth: 1.3 },
+      { id: 'tf-vard-1', x: 12.6, y: 8.45, width: 0.94, depth: 1.3 },
+      { id: 'tf-vard-2', x: 14.4, y: 8.45, width: 0.94, depth: 1.3 },
+      { id: 'tf-vard-3', x: 16.2, y: 8.45, width: 0.94, depth: 1.3 },
+      // Öppen yta på plan 2
+      { id: 'tf-allrum-1', x: 8.1, y: 11.35, width: 0.94, depth: 1.3 },
+      { id: 'tf-allrum-2', x: 9.7, y: 11.35, width: 0.94, depth: 1.3 },
+      // Master sovrum
+      { id: 'tf-master-1', x: 3.1, y: 12.2, width: 0.94, depth: 1.3 },
+      { id: 'tf-master-2', x: 4.8, y: 12.2, width: 0.94, depth: 1.3 },
     ],
     // På den fönsterlösa delen av vardagsrummets söderyttervägg
     mediaWalls: [

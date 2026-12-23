@@ -26,7 +26,11 @@ import {
   getBounds,
   getFloorRooms,
   getBalconyRails,
-  getDiningCenterY,
+  getDiningSet,
+  getGlassPanels,
+  getPocketDepth,
+  getPocketSpan,
+  getVoidWindows,
   getExteriorRuns,
   getFireplaceShape,
   getMediaLayout,
@@ -170,18 +174,29 @@ function renderFurniture(room: Room, sx: number, sy: number, sw: number, sd: num
       </g>
     );
     if (hasDiningArea(room)) {
-      const tw = 2.2 * SCALE;
-      const td = 0.95 * SCALE;
-      const tx = sx + (sw - tw) / 2;
-      const ty = sy + getDiningCenterY(room) * SCALE - td / 2;
+      const set = getDiningSet(room);
+      const tw = set.length * SCALE;
+      const td = set.depth * SCALE;
+      const tx = sx + set.x * SCALE - tw / 2;
+      const ty = sy + set.y * SCALE - td / 2;
+      const chair = { width: 18, height: 18, rx: 3, fill, stroke, strokeWidth: 0.9 };
       elements.push(
         <g key="kitchen-dining" opacity="0.9">
-          {[1, 3, 5].map((k) => (
-            <React.Fragment key={k}>
-              <rect x={tx + (tw * k) / 6 - 9} y={ty - 15} width={18} height={18} rx={3} fill={fill} stroke={stroke} strokeWidth={0.9} />
-              <rect x={tx + (tw * k) / 6 - 9} y={ty + td - 3} width={18} height={18} rx={3} fill={fill} stroke={stroke} strokeWidth={0.9} />
-            </React.Fragment>
-          ))}
+          {Array.from({ length: set.perSide }, (_, k) => {
+            const cx = tx + (tw * (k + 0.5)) / set.perSide - 9;
+            return (
+              <React.Fragment key={k}>
+                <rect x={cx} y={ty - 15} {...chair} />
+                <rect x={cx} y={ty + td - 3} {...chair} />
+              </React.Fragment>
+            );
+          })}
+          {set.ends && (
+            <>
+              <rect x={tx - 15} y={ty + td / 2 - 9} {...chair} />
+              <rect x={tx + tw - 3} y={ty + td / 2 - 9} {...chair} />
+            </>
+          )}
           <rect x={tx} y={ty} width={tw} height={td} rx={3} fill="#FFFFFF" stroke={stroke} strokeWidth={1.1} />
         </g>
       );
@@ -1336,6 +1351,15 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const vw = v.width * SCALE;
                 const vd = v.depth * SCALE;
                 const area = (v.width * v.depth).toFixed(1).replace('.', ',');
+                // Skylights over the void leave room for the label along the outer wall
+                const hasSkylights = (project.skylights ?? []).some(
+                  (s) => s.x < v.x + v.width && s.x + s.width > v.x && s.y < v.y + v.depth && s.y + s.depth > v.y
+                );
+                const labelY = !hasSkylights
+                  ? vy + vd / 2
+                  : getVoidGlazing(project, v).side === 'north'
+                  ? vy + 19
+                  : vy + vd - 19;
                 return (
                   <g key={v.id} pointerEvents="none">
                     <rect
@@ -1372,6 +1396,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       const { side, x0, x1 } = getVoidGlazing(project, v);
                       const gy = side === 'north' ? vy : vy + vd;
                       const wall = { stroke: '#1D2025', strokeWidth: 9, strokeLinecap: 'square' as const };
+                      const small = getVoidWindows(v, x0, x1);
+                      const panes = small.length > 0 ? small : [[x0, x1]];
                       const touches = (edge: number, own: (r: Room) => number) =>
                         floorRooms.some(
                           (r) => Math.abs(own(r) - edge) < 0.2 && r.y < v.y + v.depth && r.y + r.depth > v.y
@@ -1382,16 +1408,24 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                           {x1 < v.x + v.width - 0.05 && (
                             <line x1={x1 * SCALE} y1={gy} x2={vx + vw} y2={gy} {...wall} />
                           )}
-                          {[-3.5, 0, 3.5].map((o) => (
-                            <line
-                              key={o}
-                              x1={x0 * SCALE}
-                              y1={gy + o}
-                              x2={x1 * SCALE}
-                              y2={gy + o}
-                              stroke="#274C77"
-                              strokeWidth={o === 0 ? 1.8 : 1}
-                            />
+                          {small.length > 0 && <line x1={vx} y1={gy} x2={vx + vw} y2={gy} {...wall} />}
+                          {panes.map(([p0, p1]) => (
+                            <g key={p0}>
+                              {small.length > 0 && (
+                                <rect x={p0 * SCALE} y={gy - 5} width={(p1 - p0) * SCALE} height={10} fill="#FFFFFF" />
+                              )}
+                              {[-3.5, 0, 3.5].map((o) => (
+                                <line
+                                  key={o}
+                                  x1={p0 * SCALE}
+                                  y1={gy + o}
+                                  x2={p1 * SCALE}
+                                  y2={gy + o}
+                                  stroke="#274C77"
+                                  strokeWidth={o === 0 ? 1.8 : 1}
+                                />
+                              ))}
+                            </g>
                           ))}
                           {!touches(v.x + v.width, (r) => r.x) && (
                             <line x1={vx + vw} y1={vy} x2={vx + vw} y2={vy + vd} {...wall} />
@@ -1404,7 +1438,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     })()}
                     <rect
                       x={vx + vw / 2 - 118}
-                      y={vy + vd / 2 - 12}
+                      y={labelY - 12}
                       width={236}
                       height={24}
                       rx={3}
@@ -1415,7 +1449,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     />
                     <text
                       x={vx + vw / 2}
-                      y={vy + vd / 2 + 4}
+                      y={labelY + 4}
                       textAnchor="middle"
                       fontSize={9.5}
                       fontWeight={600}
@@ -1752,8 +1786,19 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               const fx = shape.flue.x * SCALE;
               const fy = shape.flue.y * SCALE;
               const isOwnFloor = fp.floor === activeFloor;
-              const labelX = isOwnFloor ? (shape.cornerX + shape.dirX * (fp.width + 0.14)) * SCALE : fx;
-              const labelY = isOwnFloor ? (fp.y + fp.depth / 2) * SCALE + 3 : fy + shape.dirY * 18 + 3;
+              // The label stands inside the room when a sliding glass wall fills the space beside the stove
+              const besideGlass =
+                isOwnFloor &&
+                fp.floor === 1 &&
+                (project.glassWalls ?? []).some((w) => Math.abs(w.y - shape.cornerY) < 0.3);
+              const labelX = !isOwnFloor
+                ? fx
+                : (shape.cornerX + shape.dirX * (besideGlass ? 0.08 : fp.width + 0.14)) * SCALE;
+              const labelY = !isOwnFloor
+                ? fy + shape.dirY * 18 + 3
+                : besideGlass
+                ? (shape.cornerY + shape.dirY * (fp.depth + 0.2)) * SCALE + 3
+                : (fp.y + fp.depth / 2) * SCALE + 3;
               const [, , doorA, doorB] = shape.body;
               return (
                 <g key={fp.id} pointerEvents="none" data-obstacle>
@@ -1965,6 +2010,75 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 </g>
               );
             })}
+
+            {/* Sliding glass walls: closed panels on their tracks and the pocket they slide into */}
+            {activeFloor === 1 &&
+              (project.glassWalls ?? []).map((w) => {
+                const depth = getPocketDepth(w) * SCALE;
+                const top = w.facing === 'north' ? w.y * SCALE : w.y * SCALE - depth;
+                const [p0, p1] = getPocketSpan(w);
+                const inner = w.facing === 'north' ? top + depth : top;
+                return (
+                  <g key={w.id} pointerEvents="none" data-obstacle>
+                    <rect x={w.x * SCALE} y={w.y * SCALE - 5} width={w.width * SCALE} height={10} fill="#FFFFFF" />
+                    <rect x={w.x * SCALE} y={top} width={w.width * SCALE} height={depth} fill="#EEF4FA" />
+                    {getGlassPanels(w, 0).map((p) => (
+                      <line key={p.x} x1={p.x * SCALE} y1={p.y * SCALE} x2={(p.x + p.width) * SCALE} y2={p.y * SCALE} stroke="#274C77" strokeWidth={2.4} />
+                    ))}
+                    {getGlassPanels(w, 1).map((p) => (
+                      <line key={p.y} x1={p.x * SCALE} y1={p.y * SCALE} x2={(p.x + p.width) * SCALE} y2={p.y * SCALE} stroke="#274C77" strokeWidth={0.9} strokeDasharray="4 3" />
+                    ))}
+                    <polyline
+                      points={
+                        w.pocket === 'west'
+                          ? `${p0 * SCALE},${inner} ${p1 * SCALE},${inner}`
+                          : `${p1 * SCALE},${inner} ${p0 * SCALE},${inner}`
+                      }
+                      fill="none"
+                      stroke="#424750"
+                      strokeWidth={4}
+                    />
+                    <text
+                      x={((p0 + p1) / 2) * SCALE}
+                      y={w.facing === 'north' ? inner + 12 : inner - 6}
+                      textAnchor="middle"
+                      fontSize={8.5}
+                      fontWeight={600}
+                      fill="#1E3B5C"
+                      fontFamily="DM Sans, sans-serif"
+                    >
+                      Väggficka
+                    </text>
+                    <text
+                      x={(w.x + w.width * (w.pocket === 'west' ? 0.62 : 0.38)) * SCALE}
+                      y={w.facing === 'north' ? inner + 12 : inner - 6}
+                      textAnchor="middle"
+                      fontSize={8.5}
+                      fontWeight={600}
+                      fill="#1E3B5C"
+                      fontFamily="DM Sans, sans-serif"
+                    >
+                      {w.label} · öppningsbar {w.width.toFixed(1).replace('.', ',')} m
+                    </text>
+                  </g>
+                );
+              })}
+
+            {/* Skylights above the top floor */}
+            {(activeFloor === 2 || !hasSecondFloor(project)) &&
+              (project.skylights ?? []).map((s) => {
+                const x = s.x * SCALE;
+                const y = s.y * SCALE;
+                const w = s.width * SCALE;
+                const d = s.depth * SCALE;
+                return (
+                  <g key={s.id} pointerEvents="none" stroke="#3B7A9E" fill="none">
+                    <title>Takfönster</title>
+                    <rect x={x} y={y} width={w} height={d} fill="#BFE0F0" fillOpacity={0.35} strokeWidth={1.2} strokeDasharray="4 3" />
+                    <path d={`M${x} ${y} L${x + w} ${y + d} M${x + w} ${y} L${x} ${y + d}`} strokeWidth={0.6} strokeDasharray="4 3" />
+                  </g>
+                );
+              })}
 
             {/* Openings (windows & doors) */}
             {floorRooms.map((room) => (

@@ -67,6 +67,8 @@ export interface FloorVoid {
   depth: number;
   /** True when the ceiling opens all the way up to the roof ridge (ryggåstak) */
   openToRidge?: boolean;
+  /** Outer wall of the void: one tall glass front (default) or a row of smaller windows */
+  glazing?: 'tall' | 'windows';
 }
 
 export interface Staircase {
@@ -115,6 +117,31 @@ export interface MediaWall {
   seatDistance: number;
 }
 
+/** Ground-floor facade of sliding glass panels that all disappear into a pocket in the wall */
+export interface GlassWall {
+  id: string;
+  label: string;
+  /** West end of the glass and the wall line it stands in */
+  x: number;
+  y: number;
+  width: number;
+  /** Direction the facade faces */
+  facing: 'north' | 'south';
+  /** End of the glass where the panels slide into the wall */
+  pocket: 'west' | 'east';
+  pocketWidth: number;
+  panels: number;
+}
+
+/** Roof window, given as its outline seen from above */
+export interface Skylight {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+}
+
 export interface Terrace {
   id: string;
   label: string;
@@ -144,6 +171,8 @@ export interface HouseProject {
   staircases?: Staircase[];
   fireplaces?: Fireplace[];
   mediaWalls?: MediaWall[];
+  glassWalls?: GlassWall[];
+  skylights?: Skylight[];
   updatedAt: string;
 }
 
@@ -163,7 +192,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {

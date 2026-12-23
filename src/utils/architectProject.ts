@@ -1,11 +1,13 @@
 import type {
   Fireplace,
   FloorVoid,
+  GlassWall,
   HouseProject,
   MediaWall,
   Opening,
   Room,
   RoomType,
+  Skylight,
   Staircase,
   Terrace,
   WallSide,
@@ -106,7 +108,7 @@ export function sanitizeArchitectProject(
 
   /** Uses the architect's list when given, otherwise keeps what the current house has */
   const merge = <T extends { id: string }>(
-    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'terraces',
+    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'glassWalls' | 'skylights' | 'terraces',
     max: number,
     clean: (item: Raw, idx: number, prev: T | undefined) => T
   ): T[] => {
@@ -130,6 +132,7 @@ export function sanitizeArchitectProject(
     floor: 2,
     ...box(v, 0.8, 20),
     openToRidge: typeof v.openToRidge === 'boolean' ? v.openToRidge : prev?.openToRidge ?? true,
+    glazing: oneOf(v.glazing, ['tall', 'windows'], prev?.glazing ?? 'tall'),
   }));
   const staircases = merge<Staircase>('staircases', 2, (s, i, prev) => ({
     ...prev,
@@ -146,6 +149,21 @@ export function sanitizeArchitectProject(
     corner: oneOf(f.corner, CORNERS, prev?.corner ?? 'north-east'),
   }));
 
+  const glassWalls = merge<GlassWall>('glassWalls', 2, (w, i, prev) => ({
+    id: text(w.id, `glasvagg-${i}`),
+    label: text(w.label, prev?.label ?? 'Glasvägg'),
+    x: meters(w.x, prev?.x ?? 0, -20, 40),
+    y: meters(w.y, prev?.y ?? 0, -20, 40),
+    width: meters(w.width, prev?.width ?? 6, 2, 20),
+    facing: oneOf(w.facing, ['north', 'south'], prev?.facing ?? 'south'),
+    pocket: oneOf(w.pocket, ['west', 'east'], prev?.pocket ?? 'west'),
+    pocketWidth: meters(w.pocketWidth, prev?.pocketWidth ?? 1.8, 0.8, 4),
+    panels: Math.round(meters(w.panels, prev?.panels ?? 4, 2, 10)),
+  }));
+  const skylights = merge<Skylight>('skylights', 16, (s, i) => ({
+    id: text(s.id, `takfonster-${i}`),
+    ...box({ width: 0.94, depth: 1.3, ...s }, 0.4, 3),
+  }));
   const mediaWalls = merge<MediaWall>('mediaWalls', 2, (m, i, prev) => ({
     id: text(m.id, `tv-${i}`),
     label: text(m.label, prev?.label ?? 'Tv-vägg'),
@@ -191,6 +209,8 @@ export function sanitizeArchitectProject(
     voids: hasUpperFloor ? voids : [],
     staircases: hasUpperFloor ? staircases : [],
     fireplaces: fireplaces.filter((f) => hasUpperFloor || f.floor === 1),
+    glassWalls,
+    skylights,
     mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),
     updatedAt: new Date().toISOString(),
   };

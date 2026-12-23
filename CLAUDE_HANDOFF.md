@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 26, gives `ritstudio_projects_v26` / `ritstudio_active_id_v26`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 27, gives `ritstudio_projects_v27` / `ritstudio_active_id_v27`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -25,14 +25,20 @@
 - `getRoofWings` in `src/utils/geometry.ts` uses `yCut - b.minY >= 0.8` and inclusive seam tolerance (`-0.01 / +0.01`).
 - `HouseProject.fireplaces?: Fireplace[]` places corner stoves; `getFireplaceShape` in `geometry.ts` gives the outline for both 2D and 3D. Glazing in a void with a north-wall stove stops 0.18 m short of the hearth.
 - `HouseProject.mediaWalls?: MediaWall[]` places a TV wall; `x`/`y` is the middle of the wall face. No extra wall is drawn when it hangs on an outer wall (`isMediaWallFreestanding`). `getMediaLayout` gives sofa and 5.1 speaker positions for both 2D and 3D, and replaces the default sofa in that room.
+- `HouseProject.glassWalls?: GlassWall[]` is a ground-floor facade of sliding panels that all park in a wall pocket. `getGlassPanels(wall, open)` gives panel positions (0 closed, 1 open); the 3D view has a slider for it, plan and facades draw it closed. The pocket must be wider than one panel.
+- `HouseProject.skylights?: Skylight[]` are outlines seen from above. Each must lie on one roof slope (`getSkylightHeights`); gable roofs get real holes.
+- `FloorVoid.glazing: 'windows'` gives a row of smaller windows (`getVoidWindows`) instead of the tall glass front.
+- `getDiningSet` gives table size and seats: ten in large kitchens, otherwise six.
 - A floor-2 terrace may lie on the roof of a projecting ground floor. `getBalconyRails` puts railings only on edges that face neither the house nor another balcony.
 - U-turn stairs get their outer railing on `glassRailingSide`, i.e. the side that is not against a wall.
 - `getChimney` handles stoves outside the upper floor (flue through the low roof). `getPorch` narrows the entrance porch beside a projecting wing.
 - Keep `DISABLE_HMR` WebSocket fix in `server.ts`. No `window.alert`/`window.open` or `backdrop-filter` over WebGL.
 - Verify Plan 1 & Plan 2 have zero room overlaps and zero out-of-bounds openings, then run `npm run build` and `npm run lint`.
 
-## Current State of Villa Björkhagen (v26)
+## Current State of Villa Björkhagen (v27)
 - Plan 1 (8 rooms): `vb-living` (`x:11.6..19.0, y:7.7..16.2`) and `vb-kitchen` (`x:6.4..11.6, y:7.7..16.2`) are one open space without inner walls and project 1.8 m south of the upper floor. Corner stove `vb-hornkamin` in the NE corner (`x:17.98, y:7.82`). Stair `vb-stair` against the east outer wall (`x:16.8..19.0, y:11.1..14.4`, U-turn, starts north, railing west). TV `vb-tv` on the windowless part of the south outer wall (centre `x:13.9`, facing north, 75 inches, 5.1). `vb-hall` (2.1 m open arch `op-8b` to kitchen, `Huvudentré` south), `vb-laundry`, `vb-bed3`, `vb-passage`, `vb-bath`, `vb-bed2`.
 - Plan 2 (10 rooms, `x:0..19.0, y:5.6..14.4`): `vb2-wic`, `vb2-master`, `vb2-sauna`, `vb2-bath`, `vb2-bath-hall` (`6.4..7.7, 7.7..9.9`), `vb2-loft-w`, `vb2-loft` (`7.7..11.0, 9.9..14.4`, sliding door to the balcony), `vb2-corridor` (`11.0..16.8, 9.9..11.1`), `vb2-stairs` (`16.8..19.0, 9.9..11.1`), `vb2-room2` (`11.0..16.8, 11.1..14.4`). `vb2-void` (`7.7..19.0, 7.7..9.9`).
+- Glass wall `vb-glasvagg` towards the terrace (`x:8.13..17.85, y:7.7`, six panels, pocket `x:6.4..8.13` in the kitchen). The wall behind the stove stays solid. The opening is 9.7 m and carries the upper wall and roof, so a structural engineer must size the beam.
+- Skylights: five over kitchen/living room (through the void), two over `vb2-loft`, two over `vb2-master`. Dining table for ten.
 - Balconies: `vb2-balcony-s` (`6.4..19.0, 14.4..16.2`, roof of the ground floor) and `vb2-veranda` (jacuzzi).
 - Removed per user request (do NOT re-add): hallway built-in wardrobe/bench, under-stair storage, old living room wood stove, freestanding TV wall in the living room.
