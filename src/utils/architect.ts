@@ -1,0 +1,128 @@
+import type { ArchitectMessage, HouseProject } from '../types/architecture';
+import { findProblems, sanitizeArchitectProject } from './architectProject';
+import { getCapability, type SampleError } from './claudeHost';
+
+export interface ArchitectAnswer {
+  reply: string;
+  suggestedPrompts: string[];
+  project?: HouseProject;
+}
+
+const RULES = `Du är en erfaren, lyhörd och kreativ svensk chefsarkitekt i appen Ritstudio.
+Din uppgift är att rita och förfina bostadshus tillsammans med kunden på svenska.
+
+REGLER FÖR PLANLÖSNING:
+1. Koordinater i meter: x ökar mot ÖSTER, y ökar mot SÖDER. Ett rum täcker x..x+width och y..y+depth.
+2. Inga överlappande rum på samma plan. Räkna efter att rummen ligger kant i kant (ett rum med x=0, width=4.0 följs av nästa rum på x=4.0).
+3. Bilda en sammanhängande byggnadskropp utan glapp. "Liggande L" betyder att den längsta flygeln går öst–väst. Respektera alltid riktningen kunden beskriver.
+4. Rimliga svenska mått: vardagsrum 22–42 m², kök/matplats 16–30, föräldrasovrum 13–20, sovrum 10–14, badrum 4.5–9, gäst-WC 2.5–4, hall 6–12, tvättstuga 5–10, bastu 4–7, kontor 8–14, garage 24–40.
+5. Placera gärna sociala ytor och altaner mot söder eller väster om kunden inte vill något annat.
+6. En öppnings offset räknas från väggens västra ände (north/south) eller norra ände (east/west). offset + width ska rymmas i vägglängden (width för north/south, depth för east/west).
+7. Ändrar du ett befintligt hus: behåll id, mått och läge på allt som kunden inte bett om att ändra. Gör du ett rum större måste grannrummen flyttas eller krympas.
+8. Trappor (staircases), öppningar ner till plan 1 (voids) och hörnkaminer (fireplaces) ska flyttas med om rummen runt dem flyttas. Inget fönster får hamna bakom en kamin.
+9. Ställer kunden bara en fråga, t.ex. om bygglov eller material, svarar du utan att ändra ritningen.
+10. Svara på naturlig, tydlig och kortfattad svenska.`;
+
+const FORMAT = `SVARSFORMAT: svara med enbart ett JSON-objekt:
+{
+  "reply": "svar till kunden på svenska",
+  "suggestedPrompts": ["3 korta förslag på nästa steg"],
+  "mode": "none" | "update" | "new",
+  "project": { ... }
+}
+- "none": bara ett svar, utelämna project.
+- "update": ändring av nuvarande hus. Ta BARA med det som ändras. rooms innehåller endast nya eller ändrade rum (hela rummet), och removedRoomIds listar rum som ska bort. Listorna terraces, voids, staircases och fireplaces ersätts i sin helhet om de finns med, annars behålls de.
+- "new": ett helt nytt hus. Alla fält ska med.
+
+Fält i project:
+name, style, description: text
+roofType: "gable" | "shed" | "flat" | "hip"; roofPitchDeg: tal; ceilingHeight: tal
+facadeMaterial: "black-timber" | "falu-red" | "plaster" | "natural-wood"; roofColor, trimColor: "#rrggbb"
+rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides?, openPlanSides?, glassWallSides?, openings: [{ id, side, type, offset, width }] }]
+  type: living | kitchen | dining | bedroom | master | bathroom | wc | hallway | laundry | office | storage | sauna | garage
+  floorFinish: oak | tile | concrete | pine | stone
+  side: north | south | east | west. openSides har glasräcke, openPlanSides saknar vägg, glassWallSides har glasvägg.
+  openings.type: window | door | sliding-door | front-door | arch
+terraces: [{ id, label, floor, x, y, width, depth, hasPergola, hasJacuzzi }]
+voids: [{ id, label, x, y, width, depth, openToRidge }]
+staircases: [{ id, x, y, width, depth, shape: "straight"|"u-turn", startSide }]
+fireplaces: [{ id, label, floor, x, y, width: 0.9, depth: 0.9, corner: "north-east"|"north-west"|"south-east"|"south-west" }]`;
+
+const ERRORS: Record<string, string> = {
+  not_granted: 'Arkitekten behöver ditt godkännande för att använda Claude. Ladda om sidan och välj Tillåt.',
+  rate_limited: 'Din gräns för Claude är nådd just nu. Vänta en stund och försök igen.',
+  session_expired: 'Du behöver logga in i Claude igen.',
+  sampling_disabled: 'Claude är inte tillgängligt på ditt konto.',
+  invalid_json: 'Förslaget blev ofullständigt. Försök igen eller be om en mindre ändring.',
+  refused: 'Arkitekten kunde inte svara på det. Prova att formulera om dig.',
+};
+
+/** Asks Claude for a reply and, when wanted, a changed drawing. Throws an Error in Swedish. */
+export async function askArchitect(
+  message: string,
+  current: HouseProject,
+  history: ArchitectMessage[],
+  signal: AbortSignal
+): Promise<ArchitectAnswer> {
+  const sample = await getCapability('sample');
+  if (!sample) {
+    throw new Error('Arkitekten fungerar när Ritstudio är öppnad i Claude.');
+  }
+
+  const dialog = history
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? 'Kund' : 'Arkitekt'}: ${m.content.slice(0, 600)}`)
+    .join('\n');
+  const prompt = [
+    RULES,
+    FORMAT,
+    `NUVARANDE HUSRITNING:\n${JSON.stringify(current)}`,
+    dialog && `SENASTE DIALOG:\n${dialog}`,
+    `KUNDENS ÖNSKEMÅL:\n${message}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const ask = async (extra: { role: 'user' | 'assistant'; content: string }[] = []) => {
+    const raw = await sample.json<Record<string, unknown> | null>(
+      [{ role: 'user', content: prompt }, ...extra],
+      { modelTier: 'complex', cache: false, signal }
+    );
+    const project =
+      raw && raw.mode !== 'none' && raw.project
+        ? sanitizeArchitectProject(raw.project, current, raw.mode === 'update')
+        : null;
+    return { raw, project, problems: project ? findProblems(project, current) : [] };
+  };
+
+  try {
+    let answer = await ask();
+    if (answer.problems.length > 0) {
+      // One chance to correct the drawing, never a loop
+      const second = await ask([
+        { role: 'assistant', content: JSON.stringify(answer.raw) },
+        {
+          role: 'user',
+          content: `Ritningen har fel:\n${answer.problems.join('\n')}\nRätta dem och skicka hela svaret igen i samma format, räknat från den ursprungliga ritningen.`,
+        },
+      ]);
+      if (second.project && second.problems.length < answer.problems.length) answer = second;
+    }
+    const { raw, project, problems } = answer;
+    const reply =
+      typeof raw?.reply === 'string' && raw.reply.trim()
+        ? raw.reply.trim()
+        : 'Jag har gått igenom ditt önskemål.';
+    return {
+      reply: problems.length > 0 ? `${reply}\n\n**Att se över:** ${problems.join(' ')}` : reply,
+      suggestedPrompts: Array.isArray(raw?.suggestedPrompts)
+        ? raw.suggestedPrompts.filter((p): p is string => typeof p === 'string').slice(0, 4)
+        : [],
+      project: project ?? undefined,
+    };
+  } catch (err) {
+    const { code } = (err ?? {}) as SampleError;
+    if (code === 'cancelled') throw err;
+    throw new Error(ERRORS[code] ?? 'Kunde inte nå arkitekten just nu. Försök igen om en stund.');
+  }
+}

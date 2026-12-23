@@ -6,13 +6,13 @@
 
 ## Stack & Commands
 - Frontend: React 19, TypeScript 7, Vite 8, Tailwind CSS v4, Three.js (0.187.0), lucide-react
-- Backend: Express (`server.ts`) mounting Vite middleware in dev (`tsx server.ts`), server-side `@google/genai` for `/api/architect`
+- No backend and no API keys. `server.ts` only serves the app (Vite middleware in dev). Magnus wants no Gemini and no other AI key.
+- The app is published as a private page in Claude (`npm run build:page` -> `dist-page/index.html`). `src/utils/claudeHost.ts` wraps the viewer's `sample` (AI architect), `db` (projects synced between devices, collection `projects`) and `downloads`.
 - Commands: `npm install`, `npm run dev` (port 3000), `npm run build`, `npm run lint` (`tsc --noEmit`)
-- Env vars: see `.env.example` (`GEMINI_API_KEY`, `APP_URL`). Never expose API keys client-side.
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- LocalStorage cache busting in `src/App.tsx`: currently `ritstudio_projects_v24` / `ritstudio_active_id_v24`. Bump both when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 24, gives `ritstudio_projects_v24` / `ritstudio_active_id_v24`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.

@@ -76,19 +76,31 @@ function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
 
 export function sanitizeArchitectProject(
   raw: unknown,
-  current: HouseProject | undefined,
-  fallbackId: string
+  current: HouseProject,
+  /** True when `raw` only holds what changes in the current house */
+  isUpdate: boolean
 ): HouseProject | null {
   if (!isRaw(raw)) return null;
-  const rawRooms = list(raw.rooms, 28);
+  let rawRooms = list(raw.rooms, 28);
+  if (isUpdate) {
+    const removed = Array.isArray(raw.removedRoomIds) ? raw.removedRoomIds.map(String) : [];
+    const changed = new Map(rawRooms.map((r) => [String(r.id), r]));
+    const isKnown = new Set(current.rooms.map((r) => r.id));
+    rawRooms = [
+      ...current.rooms
+        .filter((r) => !removed.includes(r.id))
+        .map((r): Raw => ({ ...r, ...changed.get(r.id) })),
+      ...rawRooms.filter((r) => !isKnown.has(String(r.id))),
+    ].slice(0, 28);
+  }
   if (rawRooms.length === 0) return null;
 
-  const previousRooms = new Map((current?.rooms ?? []).map((r) => [r.id, r]));
+  const previousRooms = new Map(current.rooms.map((r) => [r.id, r]));
   const rooms = rawRooms.map((r, i) => cleanRoom(r, i, previousRooms.get(String(r.id))));
 
   // Same house as before, or a completely new design?
   const kept = rooms.filter((r) => previousRooms.has(r.id)).length;
-  const base = current && kept >= Math.min(3, current.rooms.length) ? current : undefined;
+  const base = isUpdate || kept >= Math.min(3, current.rooms.length) ? current : undefined;
   const hasUpperFloor = rooms.some((r) => r.floor === 2);
 
   /** Uses the architect's list when given, otherwise keeps what the current house has */
@@ -143,7 +155,7 @@ export function sanitizeArchitectProject(
     typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
 
   return {
-    id: fallbackId,
+    id: current.id,
     name: text(raw.name, base?.name ?? 'Nytt husförslag'),
     style: text(raw.style, base?.style ?? 'Modern skandinavisk villa'),
     description: text(raw.description, base?.description ?? 'Arkitektritat förslag anpassat efter dina önskemål.'),
@@ -152,7 +164,14 @@ export function sanitizeArchitectProject(
     ceilingHeight: meters(raw.ceilingHeight, base?.ceilingHeight ?? 2.7, 2.4, 3.6),
     facadeMaterial,
     roofColor: color(raw.roofColor, base?.roofColor ?? '#2B2E33'),
-    trimColor: color(raw.trimColor, facadeMaterial === 'falu-red' ? '#F2EFE9' : '#22252A'),
+    trimColor: color(
+      raw.trimColor,
+      base && facadeMaterial === base.facadeMaterial
+        ? base.trimColor
+        : facadeMaterial === 'falu-red'
+        ? '#F2EFE9'
+        : '#22252A'
+    ),
     rooms,
     terraces: terraces.filter((t) => hasUpperFloor || t.floor !== 2),
     voids: hasUpperFloor ? voids : [],
@@ -160,4 +179,24 @@ export function sanitizeArchitectProject(
     fireplaces: fireplaces.filter((f) => hasUpperFloor || f.floor === 1),
     updatedAt: new Date().toISOString(),
   };
+}
+
+/** Overlapping rooms in `next` that were not already overlapping in the current house */
+export function findProblems(next: HouseProject, current: HouseProject): string[] {
+  const overlaps = (project: HouseProject) => {
+    const found = new Map<string, string>();
+    project.rooms.forEach((a, i) => {
+      for (const b of project.rooms.slice(i + 1)) {
+        if (a.floor !== b.floor) continue;
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const d = Math.min(a.y + a.depth, b.y + b.depth) - Math.max(a.y, b.y);
+        if (w > 0.05 && d > 0.05) {
+          found.set(`${a.id}|${b.id}`, `${a.name} och ${b.name} överlappar på plan ${a.floor}.`);
+        }
+      }
+    });
+    return found;
+  };
+  const before = overlaps(current);
+  return [...overlaps(next)].filter(([key]) => !before.has(key)).map(([, text]) => text);
 }

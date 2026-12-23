@@ -19,6 +19,10 @@ import {
   type Room,
 } from './types/architecture';
 import { FloorPlan2D, type FloorPlan2DHandle } from './components/FloorPlan2D';
+import { askArchitect } from './utils/architect';
+import { isInClaude, saveFile } from './utils/claudeHost';
+import { ACTIVE_KEY, STORAGE_KEY, loadInitialState } from './utils/projectStore';
+import { useCloudProjects } from './utils/useCloudProjects';
 import type { HouseViewer3DHandle } from './components/HouseViewer3D';
 import { ElevationView } from './components/ElevationView';
 import { AreaSchedule } from './components/AreaSchedule';
@@ -46,9 +50,6 @@ const TABS = [
   { id: 'schedule', label: 'Rum & yta', short: 'Ytor', icon: Table2 },
 ] as const satisfies readonly { id: ActiveTab; label: string; short: string; icon: unknown }[];
 
-const STORAGE_KEY = 'ritstudio_projects_v24';
-const ACTIVE_KEY = 'ritstudio_active_id_v24';
-
 const INITIAL_SUGGESTIONS = [
   'Lägg till bastu och relaxavdelning vid badrummet',
   'Rita om huset som ett funkishus i 2 plan med platt tak',
@@ -63,53 +64,6 @@ function createWelcomeMessage(project: HouseProject): ArchitectMessage {
     content: `Välkommen! Här är **${project.name}**, ${stats.boa} m² boarea. Tryck på ett rum i planritningen för att ändra mått, fönster och dörrar, eller skriv här vad du vill göra så ritar jag om huset.`,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * When the storage version is bumped, untouched templates are replaced by the new ones, but
- * everything the user has drawn or changed is carried over from the latest older version.
- */
-function loadOlderProjects(): HouseProject[] {
-  const versionOf = (key: string) => Number(/^ritstudio_projects_v(\d+)$/.exec(key)?.[1] ?? NaN);
-  const current = versionOf(STORAGE_KEY);
-  const newest = Object.keys(localStorage)
-    .filter((k) => versionOf(k) < current)
-    .sort((a, b) => versionOf(b) - versionOf(a))[0];
-  const parsed: unknown = newest ? JSON.parse(localStorage.getItem(newest) ?? '[]') : [];
-  if (!Array.isArray(parsed)) return [];
-  // Templates carry a whole-hour timestamp, saved edits always have milliseconds
-  const isEdited = (p: HouseProject) => /\.\d+Z$/.test(p.updatedAt ?? '');
-  return parsed
-    .filter((p): p is HouseProject => Array.isArray(p?.rooms) && isEdited(p))
-    .map((p) =>
-      PRESET_PROJECTS.some((preset) => preset.id === p.id)
-        ? { ...p, id: makeId(p.id), name: `${p.name} (tidigare version)` }
-        : p
-    );
-}
-
-function loadInitialState(): { projects: HouseProject[]; active: HouseProject } {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].rooms) {
-        const activeId = localStorage.getItem(ACTIVE_KEY);
-        const found = parsed.find((p: HouseProject) => p.id === activeId) ?? parsed[0];
-        return { projects: parsed, active: found };
-      }
-    }
-  } catch {
-    // Fallback to default preset
-  }
-  const starter = JSON.parse(JSON.stringify(PRESET_PROJECTS[0])) as HouseProject;
-  let older: HouseProject[] = [];
-  try {
-    older = loadOlderProjects();
-  } catch {
-    // Unreadable older data must never stop the app from starting
-  }
-  return { projects: [starter, ...older], active: starter };
 }
 
 export default function App() {
@@ -137,6 +91,7 @@ export default function App() {
   const [architectError, setArchitectError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const architectRequest = useRef<AbortController | null>(null);
   const planRef = useRef<FloorPlan2DHandle | null>(null);
   const viewer3dRef = useRef<HouseViewer3DHandle | null>(null);
 
@@ -154,6 +109,13 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [project, savedProjects]);
+
+  // The same drawings on every device when the app runs in Claude
+  const { deleteFromCloud } = useCloudProjects(savedProjects, (merge) => {
+    const merged = merge(savedProjects.map((p) => (p.id === project.id ? project : p)));
+    setSavedProjects(merged);
+    setProject(merged.find((p) => p.id === project.id) ?? merged[0]);
+  });
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -177,12 +139,17 @@ export default function App() {
     [project]
   );
 
+  /** Undo and redo count as the latest change, so an older copy never wins over them */
+  function restoreVersion(version: HouseProject) {
+    commitProjectChange(version, false);
+  }
+
   const handleUndo = useCallback(() => {
     if (historyPast.length === 0) return;
     const prev = historyPast[historyPast.length - 1];
     setHistoryPast((p) => p.slice(0, -1));
     setHistoryFuture((f) => [project, ...f.slice(0, 24)]);
-    setProject(prev);
+    restoreVersion(prev);
   }, [historyPast, project]);
 
   const handleRedo = useCallback(() => {
@@ -190,7 +157,7 @@ export default function App() {
     const next = historyFuture[0];
     setHistoryFuture((f) => f.slice(1));
     setHistoryPast((p) => [...p.slice(-24), project]);
-    setProject(next);
+    restoreVersion(next);
   }, [historyFuture, project]);
 
   // Keyboard shortcuts for Undo / Redo
@@ -275,31 +242,18 @@ export default function App() {
       setMessages((prev) => [...prev, userMsg]);
       setArchitectLoading(true);
       setArchitectError(null);
+      const request = new AbortController();
+      architectRequest.current = request;
 
       try {
-        const res = await fetch('/api/architect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: text,
-            currentProject: project,
-            history: messages.slice(-6).map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error || 'Kunde inte nå arkitekten.');
-        }
+        const data = await askArchitect(text, project, messages, request.signal);
 
         let didUpdate = false;
-        if (data.project && Array.isArray(data.project.rooms) && data.project.rooms.length > 0) {
-          commitProjectChange(data.project as HouseProject, true);
+        if (data.project) {
+          commitProjectChange(data.project, true);
           setSelectedRoomId(null);
           didUpdate = true;
-          const hasF2 = data.project.rooms.some((r: Room) => r.floor === 2);
+          const hasF2 = data.project.rooms.some((r) => r.floor === 2);
           if (!hasF2 && activeFloor === 2) setActiveFloor(1);
           showToast('Ritningen har uppdaterats');
         }
@@ -314,11 +268,15 @@ export default function App() {
             didUpdatePlan: didUpdate,
           },
         ]);
-        if (Array.isArray(data.suggestedPrompts) && data.suggestedPrompts.length > 0) {
+        if (data.suggestedPrompts.length > 0) {
           setSuggestedPrompts(data.suggestedPrompts);
         }
-      } catch (err: any) {
-        setArchitectError(err?.message || 'Ett fel uppstod vid kontakt med arkitekten.');
+      } catch (err) {
+        if (!request.signal.aborted) {
+          setArchitectError(
+            err instanceof Error ? err.message : 'Ett fel uppstod vid kontakt med arkitekten.'
+          );
+        }
       } finally {
         setArchitectLoading(false);
       }
@@ -326,13 +284,9 @@ export default function App() {
     [project, messages, activeFloor, commitProjectChange, showToast]
   );
 
-  function triggerDownload(filename: string, url: string) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+  async function download(filename: string, data: Blob, message: string) {
+    const name = project.name.toLowerCase().replace(/\s+/g, '-');
+    showToast((await saveFile(`${name}${filename}`, data)) ? message : 'Filen sparades inte');
   }
 
   function handleExportSvg() {
@@ -347,10 +301,7 @@ export default function App() {
       return;
     }
     const blob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    triggerDownload(`${project.name.toLowerCase().replace(/\s+/g, '-')}-plan-${activeFloor}.svg`, url);
-    URL.revokeObjectURL(url);
-    showToast('Planritning nedladdad (SVG)');
+    void download(`-plan-${activeFloor}.svg`, blob, 'Planritning nedladdad (SVG)');
   }
 
   function handleExportPng3d() {
@@ -364,18 +315,15 @@ export default function App() {
       showToast('Kunde inte ta bild av 3D-vyn');
       return;
     }
-    triggerDownload(`${project.name.toLowerCase().replace(/\s+/g, '-')}-3d.png`, dataUrl);
-    showToast('3D-bild sparad (PNG)');
+    const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (c) => c.charCodeAt(0));
+    void download('-3d.png', new Blob([bytes], { type: 'image/png' }), '3D-bild sparad (PNG)');
   }
 
   function handleExportJson() {
     const blob = new Blob([JSON.stringify(project, null, 2)], {
       type: 'application/json',
     });
-    const url = URL.createObjectURL(blob);
-    triggerDownload(`${project.name.toLowerCase().replace(/\s+/g, '-')}.json`, url);
-    URL.revokeObjectURL(url);
-    showToast('Projekt sparat som JSON');
+    void download('.json', blob, 'Projekt sparat som JSON');
   }
 
   const selectedRoom = project.rooms.find((r) => r.id === selectedRoomId) ?? null;
@@ -536,6 +484,7 @@ export default function App() {
                 loading={architectLoading}
                 error={architectError}
                 onSend={handleSendToArchitect}
+                onStop={() => architectRequest.current?.abort()}
                 onCollapse={() => setShowArchitect(false)}
                 onClearError={() => setArchitectError(null)}
                 onResetChat={() => {
@@ -621,7 +570,8 @@ export default function App() {
             loading={architectLoading}
             error={architectError}
             onSend={handleSendToArchitect}
-            onCollapse={() => setShowArchitect(false)}
+            onStop={() => architectRequest.current?.abort()}
+                onCollapse={() => setShowArchitect(false)}
             onClearError={() => setArchitectError(null)}
             onResetChat={() => {
               setMessages([createWelcomeMessage(project)]);
@@ -648,6 +598,7 @@ export default function App() {
             showToast(`Öppnade ${proj.name}`);
           }}
           onDeleteSavedProject={(id) => {
+            deleteFromCloud(id);
             const next = savedProjects.filter((p) => p.id !== id);
             setSavedProjects(next);
             if (project.id === id && next.length > 0) {
@@ -681,7 +632,7 @@ export default function App() {
             setSelectedRoomId(null);
             showToast(`Importerade ${imported.name}`);
           }}
-          onPrint={() => {
+          onPrint={isInClaude() ? undefined : () => {
             setShowExport(false);
             window.setTimeout(() => window.print(), 150);
           }}

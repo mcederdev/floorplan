@@ -16,7 +16,8 @@ interface ExportModalProps {
   onExportPng3d: () => void;
   onExportJson: () => void;
   onImportJson: (proj: HouseProject) => void;
-  onPrint: () => void;
+  /** Missing where the page cannot print */
+  onPrint?: () => void;
 }
 
 export function ExportModal({
@@ -100,7 +101,7 @@ export function ExportModal({
           {/* Export actions */}
           <div>
             <h3 className="text-xs font-medium text-[#555B66] mb-2.5">Exportera ritning</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none gap-2.5">
               <button
                 onClick={onExportSvg}
                 className="flex flex-col items-start gap-1 p-3 text-left bg-[#FAFBFD] hover:bg-[#F0F3F7] border border-[#DADDE2] rounded-lg cursor-pointer transition-colors"
@@ -117,6 +118,7 @@ export function ExportModal({
                 <span className="text-xs font-semibold text-[#17191D]">3D-bild PNG</span>
                 <span className="text-[11px] text-[#7A818C]">Nuvarande vy</span>
               </button>
+              {onPrint && (
               <button
                 onClick={onPrint}
                 className="flex flex-col items-start gap-1 p-3 text-left bg-[#FAFBFD] hover:bg-[#F0F3F7] border border-[#DADDE2] rounded-lg cursor-pointer transition-colors"
@@ -125,6 +127,7 @@ export function ExportModal({
                 <span className="text-xs font-semibold text-[#17191D]">Skriv ut / PDF</span>
                 <span className="text-[11px] text-[#7A818C]">A4-utskrift</span>
               </button>
+              )}
               <button
                 onClick={onExportJson}
                 className="flex flex-col items-start gap-1 p-3 text-left bg-[#FAFBFD] hover:bg-[#F0F3F7] border border-[#DADDE2] rounded-lg cursor-pointer transition-colors"
