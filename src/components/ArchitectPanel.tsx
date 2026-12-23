@@ -8,6 +8,7 @@ interface ArchitectPanelProps {
   loading: boolean;
   error: string | null;
   onSend: (text: string) => void;
+  onStop: () => void;
   onCollapse: () => void;
   onClearError: () => void;
   onResetChat: () => void;
@@ -26,6 +27,7 @@ export function ArchitectPanel({
   loading,
   error,
   onSend,
+  onStop,
   onCollapse,
   onClearError,
   onResetChat,
@@ -37,8 +39,7 @@ export function ArchitectPanel({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function handleSubmit() {
     const text = input.trim();
     if (!text || loading) return;
     setInput('');
@@ -108,7 +109,10 @@ export function ArchitectPanel({
         {loading && (
           <div className="flex items-center gap-2 text-xs text-[#555B66] py-1">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#274C77]" />
-            <span>Arkitekten skissar på ditt förslag…</span>
+            <span>Arkitekten skissar. Det kan ta någon minut…</span>
+            <button onClick={onStop} className="ml-auto font-medium underline cursor-pointer">
+              Avbryt
+            </button>
           </div>
         )}
 
@@ -143,8 +147,8 @@ export function ArchitectPanel({
       )}
 
       {/* Composer */}
-      <form
-        onSubmit={handleSubmit}
+      {/* Not a <form>: sandboxed viewers block form submission */}
+      <div
         className="p-3 border-t border-[#DADDE2] bg-[#FAFBFD]"
       >
         <div className="flex items-end gap-2 bg-white border border-[#CFD4DC] rounded-lg px-3 py-2 focus-within:border-[#274C77] transition-colors">
@@ -154,7 +158,7 @@ export function ArchitectPanel({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                handleSubmit(e);
+                handleSubmit();
               }
             }}
             rows={2}
@@ -162,7 +166,8 @@ export function ArchitectPanel({
             className="flex-1 resize-none text-base sm:text-[13px] text-[#17191D] placeholder:text-[#868E9B] focus:outline-none bg-transparent leading-snug"
           />
           <button
-            type="submit"
+            type="button"
+            onClick={handleSubmit}
             disabled={!input.trim() || loading}
             aria-label="Skicka önskemål"
             className="p-2 bg-[#274C77] hover:bg-[#1E3B5C] disabled:bg-[#CFD4DC] text-white rounded-md shrink-0 cursor-pointer disabled:cursor-not-allowed transition-colors"
@@ -170,7 +175,7 @@ export function ArchitectPanel({
             <ArrowUp className="w-4 h-4" />
           </button>
         </div>
-      </form>
+      </div>
     </div>
   );
 }
