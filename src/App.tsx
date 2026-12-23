@@ -25,8 +25,8 @@ import {
   mirrorProjectVertically,
 } from './utils/geometry';
 
-const STORAGE_KEY = 'ritstudio_projects_v23';
-const ACTIVE_KEY = 'ritstudio_active_id_v23';
+const STORAGE_KEY = 'ritstudio_projects_v24';
+const ACTIVE_KEY = 'ritstudio_active_id_v24';
 
 const INITIAL_SUGGESTIONS = [
   'Lägg till bastu och relaxavdelning vid badrummet',
@@ -39,7 +39,7 @@ function createWelcomeMessage(project: HouseProject): ArchitectMessage {
   return {
     id: 'welcome',
     role: 'architect',
-    content: `Trappan är nu **vriden 180°** och flyttad till **sydöstra hörnet** med vilplan mot söder och uppstigning norrifrån — vilket öppnar upp hela den dubbla takhöjden och glasfasaden i norr! På plan 2 kommer man upp direkt till en ljus **Trapphall** bredvid gallerikorridoren, och **Kontor / Bibliotek** (5,0 × 2,6 m) rymmer fortfarande bokhyllor, läshörna och två skrivbord. (${stats.boa} m² boa).`,
+    content: `Vardagsrummet har fått en hörnkamin i nordöstra hörnet, med rökrör upp genom det öppna ryggåstaket. Östfönstret är flyttat söderut och glasfasaden i norr slutar strax före kaminen, så inget glas hamnar bakom den. (${stats.boa} m² boa).`,
     timestamp: new Date().toISOString(),
   };
 }

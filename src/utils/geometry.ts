@@ -1,5 +1,6 @@
 import type {
   BuildStandard,
+  Fireplace,
   HouseProject,
   Opening,
   Room,
@@ -250,6 +251,42 @@ export function getOpeningWorldSegment(
   }
 }
 
+/**
+ * Plan outlines (world meters) of a corner stove: a pentagon with two sides along the
+ * walls and a diagonal front. Shared by the 2D plan and the 3D model.
+ */
+export function getFireplaceShape(fp: Fireplace) {
+  const isEast = fp.corner.endsWith('east');
+  const isNorth = fp.corner.startsWith('north');
+  const cornerX = isEast ? fp.x + fp.width : fp.x;
+  const cornerY = isNorth ? fp.y : fp.y + fp.depth;
+  /** Unit direction from the corner into the room */
+  const dirX = isEast ? -1 : 1;
+  const dirY = isNorth ? 1 : -1;
+  const at = (u: number, v: number) => ({
+    x: cornerX + dirX * u * fp.width,
+    y: cornerY + dirY * v * fp.depth,
+  });
+  const pentagon = (leg: number, ret: number) => [
+    at(0, 0),
+    at(leg, 0),
+    at(leg, ret),
+    at(ret, leg),
+    at(0, leg),
+  ];
+  return {
+    cornerX,
+    cornerY,
+    dirX,
+    dirY,
+    at,
+    pentagon,
+    hearth: pentagon(1, 0.6),
+    body: pentagon(0.8, 0.28),
+    flue: at(0.34, 0.34),
+  };
+}
+
 export function snap(val: number, step = 0.25): number {
   return Math.round(val / step) * step;
 }
@@ -459,6 +496,8 @@ export function getRoofWings(rooms: Room[]): RoofWing[] {
   ];
 }
 
+type FireplaceCorner = Fireplace['corner'];
+
 export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
   const b = getBounds(project.rooms, project.terraces);
   const flipX = (x: number, w: number) => Number((b.minX + b.maxX - (x + w)).toFixed(2));
@@ -492,6 +531,13 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       x: flipX(st.x, st.width),
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
+    })),
+    fireplaces: project.fireplaces?.map((fp) => ({
+      ...fp,
+      x: flipX(fp.x, fp.width),
+      corner: (fp.corner.includes('east')
+        ? fp.corner.replace('east', 'west')
+        : fp.corner.replace('west', 'east')) as FireplaceCorner,
     })),
     updatedAt: new Date().toISOString(),
   };
@@ -530,6 +576,13 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       y: flipY(st.y, st.depth),
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
+    })),
+    fireplaces: project.fireplaces?.map((fp) => ({
+      ...fp,
+      y: flipY(fp.y, fp.depth),
+      corner: (fp.corner.includes('north')
+        ? fp.corner.replace('north', 'south')
+        : fp.corner.replace('south', 'north')) as FireplaceCorner,
     })),
     updatedAt: new Date().toISOString(),
   };

@@ -20,6 +20,7 @@ import {
 } from '../types/architecture';
 import {
   getBounds,
+  getFireplaceShape,
   getFloorRooms,
   getOpeningWorldSegment,
   getRoofWings,
@@ -1828,11 +1829,37 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
         for (const v of f2Voids) {
           // Tall north glazed curtain wall looking out toward courtyard terrace
+          // Glass stops short of any corner stove so its flue runs against solid wall
+          let glassX0 = v.x;
+          let glassX1 = v.x + v.width;
+          for (const fp of project.fireplaces ?? []) {
+            const { flue } = getFireplaceShape(fp);
+            const inVoid =
+              flue.x > v.x && flue.x < v.x + v.width && flue.y > v.y && flue.y < v.y + v.depth;
+            if (!inVoid || flue.y - v.y > 1) continue;
+            if (fp.corner === 'north-east') glassX1 = Math.min(glassX1, fp.x - 0.18);
+            if (fp.corner === 'north-west') glassX0 = Math.max(glassX0, fp.x + fp.width + 0.18);
+          }
+          const glassW = glassX1 - glassX0;
+          for (const [s0, s1] of [
+            [v.x, glassX0],
+            [glassX1, v.x + v.width],
+          ]) {
+            if (s1 - s0 < 0.05) continue;
+            const pier = new THREE.Mesh(
+              new THREE.BoxGeometry(s1 - s0, voidWallH - 0.22, wallThick),
+              extWallMat
+            );
+            pier.position.set((s0 + s1) / 2, voidMidY - 0.11, v.y);
+            pier.castShadow = true;
+            pier.receiveShadow = true;
+            floor2Group.add(pier);
+          }
           const glazing = new THREE.Mesh(
-            new THREE.BoxGeometry(v.width, voidWallH - 0.18, 0.08),
+            new THREE.BoxGeometry(glassW, voidWallH - 0.18, 0.08),
             glassMat
           );
-          glazing.position.set(v.x + v.width / 2, voidMidY - 0.06, v.y + 0.06);
+          glazing.position.set(glassX0 + glassW / 2, voidMidY - 0.06, v.y + 0.06);
           floor2Group.add(glazing);
 
           // Top fascia / header beam along north wall eave
@@ -1845,9 +1872,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           floor2Group.add(header);
 
           // Vertical mullions dividing the tall void window bay
-          const bays = Math.max(3, Math.round(v.width / 2.1));
+          const bays = Math.max(3, Math.round(glassW / 2.1));
           for (let b = 0; b <= bays; b++) {
-            const mx = v.x + (b / bays) * v.width;
+            const mx = glassX0 + (b / bays) * glassW;
             const mullion = new THREE.Mesh(
               new THREE.BoxGeometry(0.11, voidWallH, 0.18),
               trimMat
@@ -2511,6 +2538,213 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           }
         }
       });
+
+      // Corner stoves (`hörnkamin`): hearth, log niche, glowing firebox and flue up through the roof
+      const roofHeightAt = (x: number, z: number): number => {
+        if (project.roofType === 'flat') return eaveY + 0.36;
+        let h = 0;
+        for (const wing of wings) {
+          if (x < wing.minX || x > wing.maxX || z < wing.minY || z > wing.maxY) continue;
+          const dx = x - (wing.minX + wing.maxX) / 2;
+          const dz = z - (wing.minY + wing.maxY) / 2;
+          const rW = wing.width + overhang * 2;
+          const rD = wing.depth + overhang * 2;
+          const alongX = wing.ridgeAxis === 'x';
+          const span = alongX ? rD : rW;
+          if (project.roofType === 'shed') {
+            const rise = Math.max(0.65, span * Math.tan(Math.min(pitchRad, (14 * Math.PI) / 180)));
+            h = Math.max(h, rise * (0.5 + (alongX ? -dz : dx) / span) + 0.26);
+          } else if (project.roofType === 'hip') {
+            const rise = Math.max(1.15, (Math.min(rW, rD) / 2) * Math.tan(pitchRad));
+            h = Math.max(h, rise * (1 - Math.max(Math.abs(dx) / (rW * 0.509), Math.abs(dz) / (rD * 0.509))));
+          } else {
+            const rise =
+              wing === wings[0]
+                ? sharedGableRise
+                : Math.min(sharedGableRise, Math.max(1.15, (span / 2) * Math.tan(pitchRad)));
+            h = Math.max(h, rise * (1 - Math.abs(alongX ? dz : dx) / (span / 2)));
+          }
+        }
+        return eaveY + h;
+      };
+
+      for (const fp of project.fireplaces ?? []) {
+        const shape = getFireplaceShape(fp);
+        const { flue, dirX, dirY, cornerX, cornerY } = shape;
+        const f2BaseY = plinthH + ceilingH + floorSlabH;
+        const stoveBaseY = fp.floor === 2 ? f2BaseY : plinthH;
+        const showStove = storyFilter === 'all' || storyFilter === fp.floor;
+        const showFlue = showStove || storyFilter === 2;
+        if (!showFlue) continue;
+
+        const stoveSteelMat = new THREE.MeshStandardMaterial({
+          color: 0x2a2d31,
+          roughness: 0.5,
+          metalness: 0.45,
+        });
+        const stoveGroup = new THREE.Group();
+        const addPrism = (
+          pts: { x: number; y: number }[],
+          y0: number,
+          y1: number,
+          mat: THREE.Material
+        ) => {
+          const s = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.y)));
+          const geo = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false });
+          geo.rotateX(-Math.PI / 2);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.y = y0;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          stoveGroup.add(mesh);
+        };
+
+        const roofY = roofHeightAt(flue.x, flue.y);
+        const interiorTopY =
+          storyFilter === 1 ? plinthH + ceilingH : storyFilter === 2 ? eaveY + ceilingH + floorSlabH : roofY;
+        const flueR = 0.085;
+        const stoveH = 1.32;
+
+        // Light plastered fire wall (`brandmur`) on both walls behind stove and flue
+        const fireWallY0 = storyFilter === 2 ? f2BaseY : stoveBaseY + 0.03;
+        const fireWallY1 = Math.min(
+          interiorTopY,
+          plinthH + ceilingH + (f2Rooms.length > 0 && storyFilter !== 1 ? floorSlabH + ceilingH : 0)
+        );
+        const fireWallH = fireWallY1 - fireWallY0;
+        const panelT = 0.05;
+        const panelX = new THREE.Mesh(
+          new THREE.BoxGeometry(fp.width, fireWallH, panelT),
+          intWallMat
+        );
+        panelX.position.set(fp.x + fp.width / 2, fireWallY0 + fireWallH / 2, cornerY + (dirY * panelT) / 2);
+        const panelZ = new THREE.Mesh(
+          new THREE.BoxGeometry(panelT, fireWallH, fp.depth),
+          intWallMat
+        );
+        panelZ.position.set(cornerX + (dirX * panelT) / 2, fireWallY0 + fireWallH / 2, fp.y + fp.depth / 2);
+        for (const panel of [panelX, panelZ]) {
+          panel.receiveShadow = true;
+          stoveGroup.add(panel);
+        }
+
+        if (showStove) {
+          const y = (h: number) => stoveBaseY + h;
+          const hearthMat = new THREE.MeshStandardMaterial({ color: 0x8b9096, roughness: 0.6 });
+          const emberMat = new THREE.MeshStandardMaterial({
+            color: 0x4a1c08,
+            roughness: 0.9,
+            emissive: 0xff5a14,
+            emissiveIntensity: 0.32,
+          });
+          const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa63a });
+          const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
+          const fireGlassMat = new THREE.MeshStandardMaterial({
+            color: 0xffb070,
+            roughness: 0.08,
+            transparent: true,
+            opacity: 0.16,
+          });
+
+          addPrism(shape.hearth, y(0.026), y(0.06), hearthMat);
+          // Full-depth steel sections with two recesses between them (log niche + firebox)
+          addPrism(shape.body, y(0.06), y(0.12), stoveSteelMat);
+          addPrism(shape.body, y(0.42), y(0.5), stoveSteelMat);
+          addPrism(shape.body, y(1.04), y(stoveH), stoveSteelMat);
+          const recess = shape.pentagon(0.8, 0.02);
+          addPrism(recess, y(0.12), y(0.42), stoveSteelMat);
+          addPrism(recess, y(0.5), y(1.04), emberMat);
+
+          // Everything on the diagonal front lives in a group facing out into the room
+          const [, , doorA, doorB] = shape.body;
+          const doorW = Math.hypot(doorB.x - doorA.x, doorB.y - doorA.y);
+          const front = new THREE.Group();
+          front.position.set((doorA.x + doorB.x) / 2, stoveBaseY, (doorA.y + doorB.y) / 2);
+          front.rotation.y = Math.atan2(dirX * fp.depth, dirY * fp.width);
+          const addFront = (mesh: THREE.Mesh, px: number, py: number, pz: number) => {
+            mesh.position.set(px, py, pz);
+            front.add(mesh);
+          };
+          for (const s of [-1, 1]) {
+            addFront(
+              new THREE.Mesh(new THREE.BoxGeometry(0.05, stoveH - 0.06, 0.05), stoveSteelMat),
+              s * (doorW / 2 - 0.025),
+              0.06 + (stoveH - 0.06) / 2,
+              -0.022
+            );
+          }
+          addFront(
+            new THREE.Mesh(new THREE.BoxGeometry(doorW - 0.1, 0.54, 0.012), fireGlassMat),
+            0,
+            0.77,
+            -0.01
+          );
+          addFront(
+            new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.26, 0.03), handleMat),
+            doorW / 2 - 0.03,
+            0.77,
+            0.02
+          );
+          const logGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.13, 10);
+          logGeo.rotateX(Math.PI / 2);
+          for (let row = 0; row < 3; row++) {
+            for (let i = 0; i < 5 - row; i++) {
+              addFront(
+                new THREE.Mesh(logGeo, woodFurnMat),
+                (i - (4 - row) / 2) * 0.09,
+                0.165 + row * 0.078,
+                -0.08
+              );
+            }
+          }
+          const fireLogGeo = new THREE.CylinderGeometry(0.035, 0.035, doorW * 0.6, 10);
+          fireLogGeo.rotateZ(Math.PI / 2);
+          addFront(new THREE.Mesh(fireLogGeo, woodFurnMat), 0, 0.54, -0.07);
+          for (const [fxOff, fh] of [
+            [-0.15, 0.2],
+            [-0.06, 0.34],
+            [0.04, 0.27],
+            [0.14, 0.18],
+          ]) {
+            addFront(new THREE.Mesh(new THREE.ConeGeometry(0.05, fh, 10), flameMat), fxOff, 0.56 + fh / 2, -0.09);
+            addFront(
+              new THREE.Mesh(new THREE.ConeGeometry(0.026, fh * 0.6, 10), flameCoreMat),
+              fxOff,
+              0.56 + fh * 0.3,
+              -0.055
+            );
+          }
+          const fireLight = new THREE.PointLight(0xff8a3c, 2.4, 4.5, 2);
+          fireLight.position.set(0, 0.8, 0.5);
+          front.add(fireLight);
+          stoveGroup.add(front);
+        }
+
+        const flueY0 = storyFilter === 2 && fp.floor === 1 ? f2BaseY : stoveBaseY + stoveH;
+        const flueTopY = storyFilter === 2 ? fireWallY1 : interiorTopY;
+        const pipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(flueR, flueR, flueTopY - flueY0, 20),
+          stoveSteelMat
+        );
+        pipe.position.set(flue.x, (flueY0 + flueTopY) / 2, flue.y);
+        pipe.castShadow = true;
+        stoveGroup.add(pipe);
+        houseGroup.add(stoveGroup);
+
+        // Insulated chimney above the roof lifts together with the roof
+        const outerR = 0.15;
+        const outerH = 1.35;
+        const chimneyPipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(outerR, outerR, outerH, 20),
+          stoveSteelMat
+        );
+        chimneyPipe.position.set(flue.x, roofY - 0.1 + outerH / 2, flue.y);
+        chimneyPipe.castShadow = true;
+        roofGroup.add(chimneyPipe);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.05, 20), trimMat);
+        cap.position.set(flue.x, roofY - 0.1 + outerH + 0.07, flue.y);
+        roofGroup.add(cap);
+      }
 
       const effectiveShowRoof = storyFilter === 'all' && showRoof;
       showRoofRef.current = effectiveShowRoof;

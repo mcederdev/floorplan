@@ -17,6 +17,7 @@ import {
   calcRoomArea,
   getBounds,
   getFloorRooms,
+  getFireplaceShape,
   getOpeningWorldSegment,
   getRoomFillColor,
   hasSecondFloor,
@@ -1327,6 +1328,53 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     </g>
                   );
                 })}
+
+            {/* Corner stoves: full stove on their own floor, only the flue pipe on the floor above */}
+            {(project.fireplaces ?? []).map((fp) => {
+              if (fp.floor > activeFloor) return null;
+              const shape = getFireplaceShape(fp);
+              const toPoints = (pts: { x: number; y: number }[]) =>
+                pts.map((p) => `${p.x * SCALE},${p.y * SCALE}`).join(' ');
+              const fx = shape.flue.x * SCALE;
+              const fy = shape.flue.y * SCALE;
+              const isOwnFloor = fp.floor === activeFloor;
+              const labelX = (shape.cornerX + shape.dirX * (fp.width + 0.14)) * SCALE;
+              const labelY = (fp.y + fp.depth / 2) * SCALE + 3;
+              const [, , doorA, doorB] = shape.body;
+              return (
+                <g key={fp.id} pointerEvents="none">
+                  {isOwnFloor && (
+                    <>
+                      <polygon points={toPoints(shape.hearth)} fill="#D9DDE2" stroke="#8A919C" strokeWidth={0.9} />
+                      <polygon points={toPoints(shape.body)} fill="#4A4F57" stroke="#1D2025" strokeWidth={1.1} />
+                      {/* Glowing fire door on the diagonal front */}
+                      <line
+                        x1={doorA.x * SCALE}
+                        y1={doorA.y * SCALE}
+                        x2={doorB.x * SCALE}
+                        y2={doorB.y * SCALE}
+                        stroke="#F08A2C"
+                        strokeWidth={3}
+                        strokeLinecap="round"
+                      />
+                    </>
+                  )}
+                  <circle cx={fx} cy={fy} r={0.1 * SCALE} fill="#FFFFFF" stroke="#1D2025" strokeWidth={1.2} />
+                  <circle cx={fx} cy={fy} r={0.045 * SCALE} fill="#1D2025" />
+                  <text
+                    x={labelX}
+                    y={labelY}
+                    textAnchor={shape.dirX < 0 ? 'end' : 'start'}
+                    fontSize={8.5}
+                    fontWeight={600}
+                    fill="#5B5349"
+                    fontFamily="DM Sans, sans-serif"
+                  >
+                    {isOwnFloor ? fp.label : 'Rökrör'}
+                  </text>
+                </g>
+              );
+            })}
 
             {/* Staircases (straight or roomy U-turn with mid-landing & glass balustrade) */}
             {(project.staircases ?? []).map((st) => {

@@ -29,7 +29,8 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floorFinish: 'oak',
         openPlanSides: ['west'],
         openings: [
-          { id: 'op-1', side: 'east', type: 'window', offset: 0.9, width: 2.4 },
+          // Börjar söder om hörnkaminen och slutar precis före trappan
+          { id: 'op-1', side: 'east', type: 'window', offset: 1.6, width: 2.4 },
           { id: 'op-2', side: 'north', type: 'sliding-door', offset: 0.15, width: 2.2 },
           { id: 'op-3', side: 'south', type: 'window', offset: 0.7, width: 2.1 },
         ],
@@ -328,6 +329,18 @@ export const PRESET_PROJECTS: HouseProject[] = [
         shape: 'u-turn',
         startSide: 'north',
         glassRailingSide: 'east',
+      },
+    ],
+    fireplaces: [
+      {
+        id: 'vb-hornkamin',
+        label: 'Hörnkamin',
+        floor: 1,
+        x: 16.18,
+        y: 7.82,
+        width: 0.9,
+        depth: 0.9,
+        corner: 'north-east',
       },
     ],
     terraces: [

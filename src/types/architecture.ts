@@ -83,6 +83,19 @@ export interface Staircase {
   glassRailingSide?: WallSide;
 }
 
+export interface Fireplace {
+  id: string;
+  label: string;
+  floor: 1 | 2;
+  /** Hearth plate footprint (x=west edge, y=north edge), flush with the inner wall faces */
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** Room corner the stove is tucked into; the fire door faces diagonally out from it */
+  corner: 'north-east' | 'north-west' | 'south-east' | 'south-west';
+}
+
 export interface Terrace {
   id: string;
   label: string;
@@ -110,6 +123,7 @@ export interface HouseProject {
   terraces: Terrace[];
   voids?: FloorVoid[];
   staircases?: Staircase[];
+  fireplaces?: Fireplace[];
   updatedAt: string;
 }
 
