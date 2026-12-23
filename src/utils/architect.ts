@@ -19,7 +19,7 @@ REGLER FÖR PLANLÖSNING:
 5. Placera gärna sociala ytor och altaner mot söder eller väster om kunden inte vill något annat.
 6. En öppnings offset räknas från väggens västra ände (north/south) eller norra ände (east/west). offset + width ska rymmas i vägglängden (width för north/south, depth för east/west).
 7. Ändrar du ett befintligt hus: behåll id, mått och läge på allt som kunden inte bett om att ändra. Gör du ett rum större måste grannrummen flyttas eller krympas.
-8. Trappor (staircases), öppningar ner till plan 1 (voids) och hörnkaminer (fireplaces) ska flyttas med om rummen runt dem flyttas. Inget fönster får hamna bakom en kamin.
+8. Trappor (staircases), öppningar ner till plan 1 (voids), hörnkaminer (fireplaces) och tv-väggar (mediaWalls) ska flyttas med om rummen runt dem flyttas. Inget fönster får hamna bakom en kamin eller en tv. En terrace på plan 2 får ligga på taket av en utskjutande bottenvåning och blir då balkong.
 9. Ställer kunden bara en fråga, t.ex. om bygglov eller material, svarar du utan att ändra ritningen.
 10. Svara på naturlig, tydlig och kortfattad svenska.`;
 
@@ -31,7 +31,7 @@ const FORMAT = `SVARSFORMAT: svara med enbart ett JSON-objekt:
   "project": { ... }
 }
 - "none": bara ett svar, utelämna project.
-- "update": ändring av nuvarande hus. Ta BARA med det som ändras. rooms innehåller endast nya eller ändrade rum (hela rummet), och removedRoomIds listar rum som ska bort. Listorna terraces, voids, staircases och fireplaces ersätts i sin helhet om de finns med, annars behålls de.
+- "update": ändring av nuvarande hus. Ta BARA med det som ändras. rooms innehåller endast nya eller ändrade rum (hela rummet), och removedRoomIds listar rum som ska bort. Listorna terraces, voids, staircases, fireplaces och mediaWalls ersätts i sin helhet om de finns med, annars behålls de.
 - "new": ett helt nytt hus. Alla fält ska med.
 
 Fält i project:
@@ -46,7 +46,8 @@ rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides
 terraces: [{ id, label, floor, x, y, width, depth, hasPergola, hasJacuzzi }]
 voids: [{ id, label, x, y, width, depth, openToRidge }]
 staircases: [{ id, x, y, width, depth, shape: "straight"|"u-turn", startSide }]
-fireplaces: [{ id, label, floor, x, y, width: 0.9, depth: 0.9, corner: "north-east"|"north-west"|"south-east"|"south-west" }]`;
+fireplaces: [{ id, label, floor, x, y, width: 0.9, depth: 0.9, corner: "north-east"|"north-west"|"south-east"|"south-west" }]
+mediaWalls: [{ id, label, floor, x, y, length, facing: "north"|"south"|"east"|"west", screenInches, surround, seatDistance }], där x, y är mitten av väggytan som tv:n hänger på och facing är hållet skärmen är vänd mot.`;
 
 const ERRORS: Record<string, string> = {
   not_granted: 'Arkitekten behöver ditt godkännande för att använda Claude. Ladda om sidan och välj Tillåt.',

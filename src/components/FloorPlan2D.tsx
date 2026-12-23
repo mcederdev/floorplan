@@ -25,8 +25,16 @@ import {
   calcRoomArea,
   getBounds,
   getFloorRooms,
-  DINING_CENTER_Y,
+  getBalconyRails,
+  getDiningCenterY,
+  getExteriorRuns,
   getFireplaceShape,
+  getMediaLayout,
+  getPorch,
+  getRoomMediaWalls,
+  getScreenSize,
+  getShellRooms,
+  getStoveChairs,
   getVoidGlazing,
   hasDiningArea,
   isTerraceSouth,
@@ -34,6 +42,9 @@ import {
   getRoomFillColor,
   hasSecondFloor,
   isExteriorSide,
+  MEDIA_WALL_THICK,
+  PORCH_DEPTH,
+  SIDE_NORMAL,
   snap,
 } from '../utils/geometry';
 
@@ -161,7 +172,7 @@ function renderFurniture(room: Room, sx: number, sy: number, sw: number, sd: num
       const tw = 2.2 * SCALE;
       const td = 0.95 * SCALE;
       const tx = sx + (sw - tw) / 2;
-      const ty = sy + DINING_CENTER_Y * SCALE - td / 2;
+      const ty = sy + getDiningCenterY(room) * SCALE - td / 2;
       elements.push(
         <g key="kitchen-dining" opacity="0.9">
           {[1, 3, 5].map((k) => (
@@ -855,7 +866,25 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
         ),
       ]
         .filter((el) => el.tagName === 'path' || !el.getAttribute('stroke-dasharray'))
-        .map((el) => el.getBBox());
+        .map((el) => {
+          // Turned pieces, such as the sofa by a TV wall, need their place in the drawing
+          const box = el.getBBox();
+          const own = el.getScreenCTM();
+          const base = svg.getScreenCTM();
+          if (!own || !base) return box;
+          const m = base.inverse().multiply(own);
+          const pts = [
+            [box.x, box.y],
+            [box.x + box.width, box.y + box.height],
+            [box.x + box.width, box.y],
+            [box.x, box.y + box.height],
+          ].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+          const xs = pts.map((p) => p.x);
+          const ys = pts.map((p) => p.y);
+          const x = Math.min(...xs);
+          const y = Math.min(...ys);
+          return new DOMRect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
+        });
 
       const spots: Record<string, LabelSpot> = {};
       for (const room of floorRooms) {
@@ -1209,9 +1238,28 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     fontWeight={500}
                     fill="#6E5D46"
                     fontFamily="DM Sans, sans-serif"
+                    transform={
+                      t.width < 2.6 && t.depth > t.width
+                        ? `rotate(-90 ${(t.x + t.width / 2) * SCALE} ${(t.y + t.depth / 2) * SCALE})`
+                        : undefined
+                    }
                   >
                     {t.label} · {(t.width * t.depth).toFixed(0)} m²
                   </text>
+                  {(t.floor ?? 1) === 2 &&
+                    getBalconyRails(project, t).map((rail) => {
+                      const alongX = rail.side === 'north' || rail.side === 'south';
+                      const c = rail.coord * SCALE;
+                      const a = rail.from * SCALE;
+                      const b = rail.to * SCALE;
+                      const line = alongX ? { x1: a, y1: c, x2: b, y2: c } : { x1: c, y1: a, x2: c, y2: b };
+                      return (
+                        <g key={`${rail.side}-${a}`} stroke="#274C77" pointerEvents="none">
+                          <line {...line} strokeWidth={4} strokeOpacity={0.22} />
+                          <line {...line} strokeWidth={1.6} />
+                        </g>
+                      );
+                    })}
                   {(t.floor ?? 1) === 2 && (() => {
                     const f1Under = getFloorRooms(project, 1).filter(
                       (r) =>
@@ -1406,7 +1454,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     stroke={isSelected ? '#274C77' : 'none'}
                     strokeWidth={isSelected ? 2 : 0}
                   />
-                  {showFurniture && <g data-obstacle>{renderFurniture(room, sx, sy, sw, sd)}</g>}
+                  {showFurniture && !(room.type === 'living' && getRoomMediaWalls(project, room).length > 0) && (
+                    <g data-obstacle>{renderFurniture(room, sx, sy, sw, sd)}</g>
+                  )}
                   {isSelected && (
                     <rect
                       x={sx + 1}
@@ -1518,7 +1568,11 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         </g>
                       );
                     }
-                    const ext = isExteriorSide(room, side, floorRooms);
+                    const ext = isExteriorSide(
+                      room,
+                      side,
+                      activeFloor === 2 ? getShellRooms(project) : floorRooms
+                    );
                     return (
                       <line
                         key={side}
@@ -1536,17 +1590,36 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               );
             })}
 
+            {/* Outer walls where a room is only partly exposed, e.g. beside a projecting wing */}
+            {activeFloor === 1 && (
+              <g pointerEvents="none" stroke="#1D2025" strokeWidth={9} strokeLinecap="square">
+                {(['north', 'south', 'east', 'west'] as WallSide[]).flatMap((side) =>
+                  getExteriorRuns(floorRooms, side).map((run) => {
+                    const c = run.coord * SCALE;
+                    const a = run.from * SCALE;
+                    const b = run.to * SCALE;
+                    return side === 'north' || side === 'south' ? (
+                      <line key={`${side}-${c}-${a}`} x1={a} y1={c} x2={b} y2={c} />
+                    ) : (
+                      <line key={`${side}-${c}-${a}`} x1={c} y1={a} x2={c} y2={b} />
+                    );
+                  })
+                )}
+              </g>
+            )}
+
             {/* Welcoming Entrance Porch indicator on Plan 1 */}
             {activeFloor === 1 &&
-              floorRooms
-                .filter((r) => r.openings.some((o) => o.type === 'front-door' && o.side === 'south'))
-                .map((er) => {
-                  const ex = (er.x - 0.2) * SCALE;
-                  const ey = (er.y + er.depth) * SCALE;
-                  const ew = (er.width + 0.4) * SCALE;
-                  const ed = 1.8 * SCALE;
+              [getPorch(project)]
+                .filter((porch) => porch !== null)
+                .filter((porch) => porch.door.side === 'south')
+                .map((porch) => {
+                  const ex = porch.x0 * SCALE;
+                  const ey = porch.wall * SCALE;
+                  const ew = (porch.x1 - porch.x0) * SCALE;
+                  const ed = PORCH_DEPTH * SCALE;
                   return (
-                    <g key={`porch-${er.id}`} pointerEvents="none">
+                    <g key={`porch-${porch.room.id}`} pointerEvents="none">
                       <rect
                         x={ex}
                         y={ey}
@@ -1557,8 +1630,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         strokeWidth={1.1}
                         strokeDasharray="5 3"
                       />
-                      <line x1={ex + 10} y1={ey + ed - 12} x2={ex + ew - 10} y2={ey + ed - 12} stroke="#8E795E" strokeWidth={0.9} />
-                      <line x1={ex + 10} y1={ey + ed - 6} x2={ex + ew - 10} y2={ey + ed - 6} stroke="#8E795E" strokeWidth={0.9} />
+                      {[ed - 12, ed - 6].map((dy) => (
+                        <line key={dy} x1={ex + 10} y1={ey + dy} x2={ex + ew - 10} y2={ey + dy} stroke="#8E795E" strokeWidth={0.9} />
+                      ))}
                       <text
                         x={ex + ew / 2}
                         y={ey + ed / 2 - 2}
@@ -1574,6 +1648,98 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   );
                 })}
 
+            {/* TV walls: the wall is always drawn, speakers and sofa follow the furniture setting */}
+            {(project.mediaWalls ?? [])
+              .filter((m) => m.floor === activeFloor)
+              .map((m) => {
+                const n = SIDE_NORMAL[m.facing];
+                const layout = getMediaLayout(m);
+                const angle = (Math.atan2(-n.x, n.y) * 180) / Math.PI;
+                const half = (m.length / 2) * SCALE;
+                const thick = MEDIA_WALL_THICK * SCALE;
+                const tv = getScreenSize(m.screenInches).width * SCALE;
+                const sofaW = layout.sofaWidth * SCALE;
+                const seat = m.seatDistance * SCALE;
+                const speaker = { fill: '#2B2E33', rx: 1.5 };
+                const soft = { fill: 'rgba(255,255,255,0.85)', stroke: '#7A818C', strokeWidth: 1 };
+                return (
+                  <g key={m.id} pointerEvents="none" data-obstacle>
+                    <g transform={`translate(${m.x * SCALE} ${m.y * SCALE}) rotate(${angle})`}>
+                      <rect x={-half} y={-thick} width={half * 2} height={thick} fill="#424750" />
+                      {showFurniture && (
+                        <>
+                          <rect
+                            x={-sofaW / 2 - 9}
+                            y={seat - 1.7 * SCALE}
+                            width={sofaW + 18}
+                            height={1.9 * SCALE}
+                            fill="rgba(130, 140, 155, 0.14)"
+                            stroke="#B3B9C2"
+                            strokeWidth={0.8}
+                            strokeDasharray="3 2"
+                          />
+                          <rect x={-sofaW / 2} y={seat - 0.46 * SCALE} width={sofaW} height={0.92 * SCALE} rx={3} {...soft} />
+                          <rect x={-sofaW / 2} y={seat + 0.22 * SCALE} width={sofaW} height={0.24 * SCALE} rx={2} {...soft} />
+                          <rect x={-0.55 * SCALE} y={seat - 1.4 * SCALE} width={1.1 * SCALE} height={0.6 * SCALE} rx={2} {...soft} />
+                          <rect
+                            x={(-layout.benchWidth / 2) * SCALE}
+                            y={0}
+                            width={layout.benchWidth * SCALE}
+                            height={0.4 * SCALE}
+                            {...soft}
+                          />
+                          {m.surround && (
+                            <>
+                              {layout.fronts.map(({ u, v }) => (
+                                <rect key={u} x={u * SCALE - 5} y={v * SCALE - 6.5} width={10} height={13} {...speaker} />
+                              ))}
+                              <rect x={-13} y={0.13 * SCALE} width={26} height={9} {...speaker} />
+                              <rect x={layout.sub.u * SCALE - 8} y={layout.sub.v * SCALE - 8} width={16} height={16} {...speaker} />
+                              {layout.rears.map(({ u, v }) => (
+                                <rect key={u} x={u * SCALE - 4} y={v * SCALE - 4} width={8} height={8} {...speaker} />
+                              ))}
+                            </>
+                          )}
+                        </>
+                      )}
+                      <rect x={-tv / 2} y={0} width={tv} height={4} fill="#274C77" />
+                    </g>
+                    <text
+                      x={(m.x + n.x * 0.62) * SCALE}
+                      y={(m.y + n.y * 0.62) * SCALE}
+                      transform={n.x !== 0 ? `rotate(-90 ${(m.x + n.x * 0.62) * SCALE} ${m.y * SCALE})` : undefined}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={8.5}
+                      fontWeight={600}
+                      fill="#1E3B5C"
+                      fontFamily="DM Sans, sans-serif"
+                    >
+                      {m.label} · {m.screenInches}″
+                    </text>
+                  </g>
+                );
+              })}
+            {showFurniture &&
+              getStoveChairs(project)
+                .filter((c) => c.floor === activeFloor)
+                .map((c) => {
+                  const angle = (Math.atan2(c.toX - c.x, c.y - c.toY) * 180) / Math.PI;
+                  return (
+                    <g
+                      key={`${c.x}-${c.y}`}
+                      transform={`translate(${c.x * SCALE} ${c.y * SCALE}) rotate(${angle})`}
+                      fill="rgba(255,255,255,0.85)"
+                      stroke="#7A818C"
+                      pointerEvents="none"
+                      data-obstacle
+                    >
+                      <rect x={-18} y={-16} width={36} height={32} rx={4} />
+                      <rect x={-18} y={9} width={36} height={8} rx={3} />
+                    </g>
+                  );
+                })}
+
             {/* Corner stoves: full stove on their own floor, only the flue pipe on the floor above */}
             {(project.fireplaces ?? []).map((fp) => {
               if (fp.floor > activeFloor) return null;
@@ -1583,8 +1749,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               const fx = shape.flue.x * SCALE;
               const fy = shape.flue.y * SCALE;
               const isOwnFloor = fp.floor === activeFloor;
-              const labelX = (shape.cornerX + shape.dirX * (fp.width + 0.14)) * SCALE;
-              const labelY = (fp.y + fp.depth / 2) * SCALE + 3;
+              const labelX = isOwnFloor ? (shape.cornerX + shape.dirX * (fp.width + 0.14)) * SCALE : fx;
+              const labelY = isOwnFloor ? (fp.y + fp.depth / 2) * SCALE + 3 : fy + shape.dirY * 18 + 3;
               const [, , doorA, doorB] = shape.body;
               return (
                 <g key={fp.id} pointerEvents="none" data-obstacle>
@@ -1609,7 +1775,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   <text
                     x={labelX}
                     y={labelY}
-                    textAnchor={shape.dirX < 0 ? 'end' : 'start'}
+                    textAnchor={!isOwnFloor ? 'middle' : shape.dirX < 0 ? 'end' : 'start'}
                     fontSize={8.5}
                     fontWeight={600}
                     fill="#5B5349"
@@ -1636,9 +1802,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const isRot = st.startSide === 'north';
                 const cxS = sx + sw / 2;
                 const cyS = sy + sd / 2;
-                const f1B = getBounds(getFloorRooms(project, 1));
-                const showExtEast = activeFloor === 2 && Math.abs(st.x + st.width - f1B.maxX) < 0.15;
-                const showExtSouth = activeFloor === 2 && Math.abs(st.y + st.depth - f1B.maxY) < 0.15;
+                const shellB = getBounds(getShellRooms(project));
+                const showExtEast = activeFloor === 2 && Math.abs(st.x + st.width - shellB.maxX) < 0.15;
+                const showExtSouth = activeFloor === 2 && Math.abs(st.y + st.depth - shellB.maxY) < 0.15;
                 return (
                   <g key={st.id} pointerEvents="none" data-obstacle>
                     <g transform={isRot ? `rotate(180 ${cxS} ${cyS})` : undefined}>
@@ -1696,7 +1862,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       Vilplan
                     </text>
                     <text
-                      x={isRot ? sx + sw - flightW / 2 : sx + flightW / 2}
+                      // Up starts on the first flight, down on the second
+                      x={isRot === (activeFloor === 1) ? sx + sw - flightW / 2 : sx + flightW / 2}
                       y={isRot ? sy + 16 : sy + sd - 14}
                       textAnchor="middle"
                       fontSize={8}

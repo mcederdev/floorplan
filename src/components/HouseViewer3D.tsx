@@ -25,19 +25,29 @@ import {
   OPPOSITE_SIDE,
   PLINTH_H,
   WALL_THICK,
-  DINING_CENTER_Y,
+  getBalconyRails,
+  getChimney,
+  getDiningCenterY,
   getExteriorRuns,
   getFireplaceShape,
   getFloorRooms,
+  getMediaLayout,
   getOpeningWorldSegment,
+  getPorch,
   getRoofHeightAt,
   getRoofModel,
+  getRoomMediaWalls,
+  getStoveChairs,
   isTerraceSouth,
   getShellRooms,
   getVoidGlazing,
   hasDiningArea,
   hasSecondFloor,
   isExteriorSide,
+  MEDIA_WALL_THICK,
+  PORCH_DEPTH,
+  SIDE_NORMAL,
+  subtractRects,
 } from '../utils/geometry';
 import {
   createDeckTexture,
@@ -47,8 +57,10 @@ import {
   createRoofTexture,
 } from '../utils/textures3d';
 import {
+  buildArmchair,
   buildBed,
   buildDiningSet,
+  buildMediaCorner,
   buildRug,
   buildSofa,
   buildTable,
@@ -770,7 +782,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           }
 
           // Interior furniture & fixtures positioned clear of doors & windows
-          if (room.type === 'living') {
+          // A TV wall brings its own sofa, placed further down
+          if (room.type === 'living' && getRoomMediaWalls(project, room).length === 0) {
             const isMainLiving = room.width >= 4.8 && room.depth >= 5.5;
             const sofaX = isMainLiving ? room.x + 1.5 : room.x + room.width / 2;
             const sofaZ = isMainLiving ? room.y + room.depth * 0.72 : room.y + room.depth * 0.54;
@@ -872,7 +885,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             target.add(hob);
             if (hasDiningArea(room)) {
               const dining = buildDiningSet(2.2, 0.95, furniture);
-              dining.position.set(room.x + room.width / 2, baseY + 0.027, room.y + DINING_CENTER_Y);
+              dining.position.set(room.x + room.width / 2, baseY + 0.027, room.y + getDiningCenterY(room));
               target.add(dining);
             }
           } else if (room.type === 'sauna') {
@@ -1368,7 +1381,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               continue;
             }
 
-            const isExt = isExteriorSide(room, side, rooms);
+            // Walls towards a void or stairwell are indoors too
+            const neighbours = room.floor === 2 ? getShellRooms(project) : rooms;
+            const isExt = isExteriorSide(room, side, neighbours);
             const thick = isExt ? wallThick : innerThick;
             const mat = isExt ? extWallMat : intWallMat;
             const wallLen = side === 'north' || side === 'south' ? room.width : room.depth;
@@ -1429,7 +1444,6 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               if (isExt) {
                 addLining(side, wallCoord, segStart, segEnd, baseY, ceilingH, target);
                 // The outer face is indoors wherever another room, void or stairwell touches it
-                const neighbours = room.floor === 2 ? getShellRooms(project) : rooms;
                 for (const other of neighbours) {
                   if (other.id === room.id) continue;
                   const touching =
@@ -1480,7 +1494,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             // Clad any exposed sub-segment of a partially-shared wall (e.g. projecting sauna/bath side wall) in exterior material
             if (!isExt) {
               const adjIntervals: [number, number][] = [];
-              for (const other of rooms) {
+              for (const other of neighbours) {
                 if (other.id === room.id) continue;
                 const oppCoord =
                   side === 'west'
@@ -1744,60 +1758,45 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             }
           }
 
-          // Glass balustrade railing around exposed edges of upper balcony
+          // Glass balustrade along the edges that face neither the house nor another balcony
           const rH = 1.05;
           const rY = deckBaseY + deckH + rH / 2;
-          const northGlass = new THREE.Mesh(
-            new THREE.BoxGeometry(t.width, rH, 0.04),
-            railMat
-          );
-          northGlass.position.set(t.x + t.width / 2, rY, t.y + 0.04);
-          balcony.add(northGlass);
-          const northCap = new THREE.Mesh(
-            new THREE.BoxGeometry(t.width + 0.04, 0.06, 0.08),
-            trimMat
-          );
-          northCap.position.set(t.x + t.width / 2, deckBaseY + deckH + rH, t.y + 0.04);
-          balcony.add(northCap);
-
-          const westGlass = new THREE.Mesh(
-            new THREE.BoxGeometry(0.04, rH, t.depth),
-            railMat
-          );
-          westGlass.position.set(t.x + 0.04, rY, t.y + t.depth / 2);
-          balcony.add(westGlass);
-          const westCap = new THREE.Mesh(
-            new THREE.BoxGeometry(0.08, 0.06, t.depth + 0.04),
-            trimMat
-          );
-          westCap.position.set(t.x + 0.04, deckBaseY + deckH + rH, t.y + t.depth / 2);
-          balcony.add(westCap);
-
-          const eastGlass = new THREE.Mesh(
-            new THREE.BoxGeometry(0.04, rH, t.depth),
-            railMat
-          );
-          eastGlass.position.set(t.x + t.width - 0.04, rY, t.y + t.depth / 2);
-          balcony.add(eastGlass);
-          const eastCap = new THREE.Mesh(
-            new THREE.BoxGeometry(0.08, 0.06, t.depth + 0.04),
-            trimMat
-          );
-          eastCap.position.set(t.x + t.width - 0.04, deckBaseY + deckH + rH, t.y + t.depth / 2);
-          balcony.add(eastCap);
-
-          // Slim corner & midpoint balustrade posts for sharp architectural balcony detail
-          const rPosts: [number, number][] = [
-            [t.x + 0.04, t.y + 0.04],
-            [t.x + t.width * 0.5, t.y + 0.04],
-            [t.x + t.width - 0.04, t.y + 0.04],
-            [t.x + 0.04, t.y + t.depth * 0.5],
-            [t.x + t.width - 0.04, t.y + t.depth * 0.5],
-          ];
-          for (const [px, pz] of rPosts) {
-            const p = new THREE.Mesh(new THREE.BoxGeometry(0.055, rH, 0.055), trimMat);
-            p.position.set(px, rY, pz);
-            balcony.add(p);
+          for (const rail of getBalconyRails(project, t)) {
+            const alongX = rail.side === 'north' || rail.side === 'south';
+            const n = SIDE_NORMAL[rail.side];
+            const line = rail.coord - (alongX ? n.y : n.x) * 0.04;
+            const len = rail.to - rail.from;
+            const mid = (rail.from + rail.to) / 2;
+            const place = (mesh: THREE.Mesh, along: number, y: number) => {
+              mesh.position.set(alongX ? along : line, y, alongX ? line : along);
+              houseGroup.add(mesh);
+            };
+            place(
+              new THREE.Mesh(
+                alongX ? new THREE.BoxGeometry(len, rH, 0.04) : new THREE.BoxGeometry(0.04, rH, len),
+                railMat
+              ),
+              mid,
+              rY
+            );
+            place(
+              new THREE.Mesh(
+                alongX
+                  ? new THREE.BoxGeometry(len + 0.04, 0.06, 0.08)
+                  : new THREE.BoxGeometry(0.08, 0.06, len + 0.04),
+                trimMat
+              ),
+              mid,
+              deckBaseY + deckH + rH
+            );
+            const spans = Math.max(1, Math.round(len / 2.4));
+            for (let i = 0; i <= spans; i++) {
+              place(
+                new THREE.Mesh(new THREE.BoxGeometry(0.055, rH, 0.055), trimMat),
+                rail.from + 0.04 + ((len - 0.08) * i) / spans,
+                rY
+              );
+            }
           }
 
           if (t.hasJacuzzi) {
@@ -1914,29 +1913,24 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       const f2Voids = project.voids ?? [];
 
-      // Flat roof cap over any Plan 1 rooms not covered by Plan 2 rooms OR open-to-ridge voids
+      // Low roof over the parts of Plan 1 that neither the upper floor nor a void covers
       if (f2Rooms.length > 0 && storyFilter === 'all') {
-        for (const r1 of f1Rooms) {
-          const overlapsVoid = f2Voids.some(
-            (v) =>
-              v.x < r1.x + r1.width - 0.1 &&
-              v.x + v.width > r1.x + 0.1 &&
-              v.y < r1.y + r1.depth - 0.1 &&
-              v.y + v.depth > r1.y + 0.1
-          );
-          if (overlapsVoid) continue;
+        const covers = [...getShellRooms(project), ...f2Voids];
+        for (const part of f1Rooms.flatMap((r) => subtractRects(r, covers))) {
+          const px = part.x + part.width / 2;
+          const pz = part.y + part.depth / 2;
           const cap = new THREE.Mesh(
-            new THREE.BoxGeometry(r1.width + 0.1, floorSlabH, r1.depth + 0.1),
+            new THREE.BoxGeometry(part.width, floorSlabH, part.depth),
             roofMat
           );
-          cap.position.set(
-            r1.x + r1.width / 2,
-            plinthH + ceilingH + floorSlabH / 2,
-            r1.y + r1.depth / 2
-          );
+          cap.position.set(px, plinthH + ceilingH + floorSlabH / 2, pz);
           cap.castShadow = true;
           cap.receiveShadow = true;
           houseGroup.add(cap);
+          const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(part.width + 0.04, part.depth + 0.04), intWallMat);
+          ceiling.rotation.x = Math.PI / 2;
+          ceiling.position.set(px, plinthH + ceilingH - 0.006, pz);
+          houseGroup.add(ceiling);
         }
       }
 
@@ -2016,6 +2010,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             eastWall.receiveShadow = true;
             floor2Group.add(eastWall);
             addLining('east', v.x + v.width, v.y, v.y + v.depth, voidBaseY, voidWallH, floor2Group);
+            if (storyFilter === 'all') {
+              // Underside, seen where the ground floor continues beneath the wall
+              const underside = new THREE.Mesh(
+                new THREE.BoxGeometry(wallThick + 0.05, 0.02, v.depth),
+                intWallMat
+              );
+              underside.position.set(v.x + v.width, voidBaseY - 0.01, v.y + v.depth / 2);
+              floor2Group.add(underside);
+            }
           }
 
           // West exterior side wall enclosing any uncovered portion of the void (e.g. beside Plan 2 veranda)
@@ -2048,7 +2051,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         }
 
         // Enclose upper-level exterior perimeter walls of any stairwell extending outside Floor 2 rooms/voids (e.g. SE corner)
-        const f1B = getBounds(f1Rooms);
+        const shellB = getBounds(getShellRooms(project));
         for (const st of project.staircases ?? []) {
           const coveredByF2 = f2Rooms.some(
             (r) =>
@@ -2067,7 +2070,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           if (coveredByF2 || coveredByVoid) continue;
           const swBaseY = plinthH + ceilingH + floorSlabH;
           const swMidY = swBaseY + ceilingH / 2;
-          if (Math.abs(st.x + st.width - f1B.maxX) < 0.15) {
+          if (Math.abs(st.x + st.width - shellB.maxX) < 0.15) {
             const ew = new THREE.Mesh(
               new THREE.BoxGeometry(wallThick, ceilingH, st.depth + wallThick * 0.5),
               extWallMat
@@ -2076,7 +2079,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             ew.castShadow = true;
             ew.receiveShadow = true;
             floor2Group.add(ew);
-            addLining('east', st.x + st.width, st.y, st.y + st.depth, swBaseY, ceilingH, floor2Group);
+            addLining('east', st.x + st.width, st.y, st.y + st.depth, swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
             const swFrame = new THREE.Mesh(
               new THREE.BoxGeometry(wallThick + 0.08, 1.48, Math.min(1.2, st.depth - 0.8) + 0.14),
               trimMat
@@ -2091,7 +2094,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             swWin.position.set(st.x + st.width, swBaseY + 1.52, st.y + st.depth / 2);
             floor2Group.add(swWin);
           }
-          if (Math.abs(st.y + st.depth - f1B.maxY) < 0.15) {
+          if (Math.abs(st.y + st.depth - shellB.maxY) < 0.15) {
             const sw = new THREE.Mesh(
               new THREE.BoxGeometry(st.width + wallThick * 0.5, ceilingH, wallThick),
               extWallMat
@@ -2100,7 +2103,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             sw.castShadow = true;
             sw.receiveShadow = true;
             floor2Group.add(sw);
-            addLining('south', st.y + st.depth, st.x, st.x + st.width, swBaseY, ceilingH, floor2Group);
+            addLining('south', st.y + st.depth, st.x, st.x + st.width, swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
           }
         }
       }
@@ -2373,19 +2376,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         color: 0xaeb2b8,
         roughness: 0.88,
       });
-      const entryRoom = f1Rooms.find((r) =>
-        r.openings.some((o) => o.type === 'front-door')
-      );
-      const frontDoor = entryRoom?.openings.find((o) => o.type === 'front-door');
-      if (entryRoom && frontDoor && (frontDoor.side === 'south' || frontDoor.side === 'north')) {
-        const isSouth = frontDoor.side === 'south';
-        const dir = isSouth ? 1 : -1;
-        const wallZ = isSouth ? entryRoom.y + entryRoom.depth : entryRoom.y;
-        const wx = entryRoom.x + frontDoor.offset + frontDoor.width / 2;
-
-        const porchD = 1.85;
+      const porch = getPorch(project);
+      if (porch) {
+        const { door: frontDoor, dir, wall: wallZ, center: wx } = porch;
+        const porchD = PORCH_DEPTH;
         if (storyFilter !== 2) {
-          const porchW = 3.4;
+          const porchW = porch.x1 - porch.x0;
+          const porchX = (porch.x0 + porch.x1) / 2;
           const warmLightMat = new THREE.MeshStandardMaterial({
             color: 0xffe4b5,
             emissive: 0xffc66e,
@@ -2407,17 +2404,17 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             new THREE.BoxGeometry(porchW, deckTop, porchD),
             deckMat
           );
-          eDeck.position.set(wx, deckTop / 2, wallZ + dir * (porchD / 2));
+          eDeck.position.set(porchX, deckTop / 2, wallZ + dir * (porchD / 2));
           eDeck.castShadow = true;
           eDeck.receiveShadow = true;
           houseGroup.add(eDeck);
 
           // Broad welcoming floating step down to walkway
           const step1 = new THREE.Mesh(
-            new THREE.BoxGeometry(porchW + 0.5, 0.16, 0.55),
+            new THREE.BoxGeometry(porch.step1 - porch.step0, 0.16, 0.55),
             deckMat
           );
-          step1.position.set(wx, 0.08, wallZ + dir * (porchD + 0.26));
+          step1.position.set((porch.step0 + porch.step1) / 2, 0.08, wallZ + dir * (porchD + 0.26));
           step1.castShadow = true;
           step1.receiveShadow = true;
           houseGroup.add(step1);
@@ -2428,7 +2425,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             new THREE.BoxGeometry(porchW + 0.3, 0.18, porchD + 0.1),
             trimMat
           );
-          canopyFascia.position.set(wx, canopyY + 0.09, wallZ + dir * ((porchD + 0.1) / 2));
+          canopyFascia.position.set(porchX, canopyY + 0.09, wallZ + dir * ((porchD + 0.1) / 2));
           canopyFascia.castShadow = true;
           houseGroup.add(canopyFascia);
 
@@ -2436,14 +2433,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             new THREE.BoxGeometry(porchW + 0.12, 0.05, porchD - 0.04),
             woodFurnMat
           );
-          canopySoffit.position.set(wx, canopyY - 0.02, wallZ + dir * (porchD / 2));
+          canopySoffit.position.set(porchX, canopyY - 0.02, wallZ + dir * (porchD / 2));
           houseGroup.add(canopySoffit);
 
           // Slender steel corner posts framing the porch
           for (const sxOff of [-porchW / 2 + 0.12, porchW / 2 - 0.12]) {
             const postH = canopyY - deckTop;
             const col = new THREE.Mesh(new THREE.BoxGeometry(0.11, postH, 0.11), trimMat);
-            col.position.set(wx + sxOff, deckTop + postH / 2, wallZ + dir * (porchD - 0.12));
+            col.position.set(porchX + sxOff, deckTop + postH / 2, wallZ + dir * (porchD - 0.12));
             col.castShadow = true;
             houseGroup.add(col);
           }
@@ -2468,11 +2465,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           // Dark slate planter boxes with lush green shrubs flanking the steps
           for (const pxOff of [-porchW / 2 + 0.35, porchW / 2 - 0.35]) {
             const planter = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.56), planterMat);
-            planter.position.set(wx + pxOff, deckTop + 0.22, wallZ + dir * (porchD - 0.45));
+            planter.position.set(porchX + pxOff, deckTop + 0.22, wallZ + dir * (porchD - 0.45));
             planter.castShadow = true;
             houseGroup.add(planter);
             const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 1), shrubMat);
-            shrub.position.set(wx + pxOff, deckTop + 0.62, wallZ + dir * (porchD - 0.45));
+            shrub.position.set(porchX + pxOff, deckTop + 0.62, wallZ + dir * (porchD - 0.45));
             shrub.castShadow = true;
             houseGroup.add(shrub);
           }
@@ -2613,9 +2610,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           stoveGroup.add(mesh);
         };
 
-        const roofY = getRoofHeightAt(roof, project.roofType, flue.x, flue.y);
+        const chimney = getChimney(project, fp, roof);
+        const lowRoof = chimney.throughLowRoof;
         const interiorTopY =
-          storyFilter === 1 ? plinthH + ceilingH : storyFilter === 2 ? eaveY : roofY;
+          storyFilter === 1 || lowRoof ? plinthH + ceilingH : storyFilter === 2 ? eaveY : chimney.base + 0.1;
         const flueR = 0.085;
         const stoveH = 1.32;
 
@@ -2623,7 +2621,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         const fireWallY0 = storyFilter === 2 ? f2BaseY : stoveBaseY + 0.03;
         const fireWallY1 = Math.min(
           interiorTopY,
-          plinthH + ceilingH + (f2Rooms.length > 0 && storyFilter !== 1 ? floorSlabH + ceilingH : 0)
+          plinthH + ceilingH + (f2Rooms.length > 0 && storyFilter !== 1 && !lowRoof ? floorSlabH + ceilingH : 0)
         );
         const fireWallH = fireWallY1 - fireWallY0;
         const panelT = 0.05;
@@ -2638,7 +2636,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           fireWallMat
         );
         panelZ.position.set(cornerX + (dirX * panelT) / 2, fireWallY0 + fireWallH / 2, fp.y + fp.depth / 2);
-        for (const panel of [panelX, panelZ]) {
+        for (const panel of storyFilter === 2 && lowRoof ? [] : [panelX, panelZ]) {
           panel.receiveShadow = true;
           stoveGroup.add(panel);
         }
@@ -2737,28 +2735,57 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
         const flueY0 = storyFilter === 2 && fp.floor === 1 ? f2BaseY : stoveBaseY + stoveH;
         const flueTopY = storyFilter === 2 ? fireWallY1 : interiorTopY;
-        const pipe = new THREE.Mesh(
-          new THREE.CylinderGeometry(flueR, flueR, flueTopY - flueY0, 20),
-          stoveSteelMat
-        );
-        pipe.position.set(flue.x, (flueY0 + flueTopY) / 2, flue.y);
-        pipe.castShadow = true;
-        stoveGroup.add(pipe);
+        if (flueTopY > flueY0) {
+          const pipe = new THREE.Mesh(
+            new THREE.CylinderGeometry(flueR, flueR, flueTopY - flueY0, 20),
+            stoveSteelMat
+          );
+          pipe.position.set(flue.x, (flueY0 + flueTopY) / 2, flue.y);
+          pipe.castShadow = true;
+          stoveGroup.add(pipe);
+        }
         houseGroup.add(stoveGroup);
 
-        // Insulated chimney above the roof lifts together with the roof
+        // Insulated chimney above the roof lifts together with the roof, unless it stands on the low roof
+        if (lowRoof && storyFilter === 1) continue;
+        const chimneyParent = lowRoof ? houseGroup : roofGroup;
         const outerR = 0.15;
-        const outerH = 1.35;
+        const outerH = chimney.top - chimney.base;
         const chimneyPipe = new THREE.Mesh(
           new THREE.CylinderGeometry(outerR, outerR, outerH, 20),
           stoveSteelMat
         );
-        chimneyPipe.position.set(flue.x, roofY - 0.1 + outerH / 2, flue.y);
+        chimneyPipe.position.set(flue.x, chimney.base + outerH / 2, flue.y);
         chimneyPipe.castShadow = true;
-        roofGroup.add(chimneyPipe);
+        chimneyParent.add(chimneyPipe);
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.05, 20), trimMat);
-        cap.position.set(flue.x, roofY - 0.1 + outerH + 0.07, flue.y);
-        roofGroup.add(cap);
+        cap.position.set(flue.x, chimney.top + 0.07, flue.y);
+        chimneyParent.add(cap);
+      }
+
+      // TV walls with speakers and sofa, and armchairs by the stove
+      const floorBase = (floor: 1 | 2) => (floor === 2 ? plinthH + ceilingH + floorSlabH : plinthH);
+      for (const m of project.mediaWalls ?? []) {
+        if (storyFilter !== 'all' && storyFilter !== m.floor) continue;
+        const n = SIDE_NORMAL[m.facing];
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(m.length, ceilingH, MEDIA_WALL_THICK),
+          intWallMat
+        );
+        wall.position.set(0, ceilingH / 2, -MEDIA_WALL_THICK / 2);
+        wall.receiveShadow = true;
+        const corner = buildMediaCorner(m, getMediaLayout(m), furniture);
+        corner.add(wall);
+        corner.position.set(m.x, floorBase(m.floor), m.y);
+        corner.rotation.y = Math.atan2(n.x, n.y);
+        houseGroup.add(corner);
+      }
+      for (const c of getStoveChairs(project)) {
+        if (storyFilter !== 'all' && storyFilter !== c.floor) continue;
+        const chair = buildArmchair(furniture);
+        chair.position.set(c.x, floorBase(c.floor) + 0.027, c.y);
+        chair.rotation.y = Math.atan2(c.x - c.toX, c.y - c.toY);
+        houseGroup.add(chair);
       }
 
       // Applied before the meshes are drawn, so planks keep their real width everywhere
@@ -2836,6 +2863,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     }, [cutawayPct]);
 
     const livingRoom = project.rooms.find((r) => r.floor === 1 && r.type === 'living');
+    const mediaWall = project.mediaWalls?.find((m) => m.floor === 1);
     const upperVoid = twoStory ? project.voids?.[0] : undefined;
 
     const entrySide = project.rooms
@@ -2869,12 +2897,25 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         const lookZ = stove ? stove.y + stove.depth / 2 : r.y + r.depth * 0.3;
         const west = lookX > r.x + r.width / 2;
         const north = lookZ > r.y + r.depth / 2;
+        const blocked = getRoomMediaWalls(project, r).length > 0;
         _camTargetPos.set(
           west ? r.x + 0.3 : r.x + r.width - 0.3,
           PLINTH_H + 1.65,
-          north ? r.y + 1.2 : r.y + r.depth * 0.66
+          // A TV wall stands in the deeper part of the room, so look past its end
+          north ? r.y + r.depth * (blocked ? 0.65 : 0.18) : r.y + r.depth * (blocked ? 0.35 : 0.66)
         );
         _camTargetLook.set(lookX, PLINTH_H + 1.55, lookZ);
+      } else if (preset === 'media' && mediaWall) {
+        const n = SIDE_NORMAL[mediaWall.facing];
+        const back = mediaWall.seatDistance + 1.9;
+        fov = 62;
+        setStoryFilter('all');
+        _camTargetPos.set(
+          mediaWall.x + n.x * back - n.y * 1.1,
+          PLINTH_H + 1.75,
+          mediaWall.y + n.y * back - n.x * 1.1
+        );
+        _camTargetLook.set(mediaWall.x, PLINTH_H + 1.05, mediaWall.y);
       } else if (preset === 'gallery' && upperVoid) {
         const v = upperVoid;
         fov = 68;
@@ -3078,6 +3119,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                       ['garden', 'Altan'],
                       ['top', 'Ovanifrån'],
                       ...(livingRoom ? [['living', 'Vardagsrum inne']] : []),
+                      ...(mediaWall ? [['media', 'Tv-väggen']] : []),
                       ...(upperVoid ? [['gallery', 'Galleriet inne']] : []),
                     ] as [CameraPreset, string][]
                   ).map(([preset, label]) => (

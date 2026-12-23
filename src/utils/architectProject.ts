@@ -2,6 +2,7 @@ import type {
   Fireplace,
   FloorVoid,
   HouseProject,
+  MediaWall,
   Opening,
   Room,
   RoomType,
@@ -105,7 +106,7 @@ export function sanitizeArchitectProject(
 
   /** Uses the architect's list when given, otherwise keeps what the current house has */
   const merge = <T extends { id: string }>(
-    key: 'voids' | 'staircases' | 'fireplaces' | 'terraces',
+    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'terraces',
     max: number,
     clean: (item: Raw, idx: number, prev: T | undefined) => T
   ): T[] => {
@@ -145,6 +146,19 @@ export function sanitizeArchitectProject(
     corner: oneOf(f.corner, CORNERS, prev?.corner ?? 'north-east'),
   }));
 
+  const mediaWalls = merge<MediaWall>('mediaWalls', 2, (m, i, prev) => ({
+    id: text(m.id, `tv-${i}`),
+    label: text(m.label, prev?.label ?? 'Tv-vägg'),
+    floor: Number(m.floor ?? prev?.floor) === 2 ? 2 : 1,
+    x: meters(m.x, prev?.x ?? 0, -20, 40),
+    y: meters(m.y, prev?.y ?? 0, -20, 40),
+    length: meters(m.length, prev?.length ?? 3, 1.6, 8),
+    facing: oneOf(m.facing, SIDES, prev?.facing ?? 'west'),
+    screenInches: meters(m.screenInches, prev?.screenInches ?? 65, 32, 100),
+    surround: typeof m.surround === 'boolean' ? m.surround : prev?.surround ?? true,
+    seatDistance: meters(m.seatDistance, prev?.seatDistance ?? 2.7, 1.6, 5),
+  }));
+
   const roofType = oneOf(raw.roofType, ['gable', 'shed', 'flat', 'hip'], base?.roofType ?? 'gable');
   const facadeMaterial = oneOf(
     raw.facadeMaterial,
@@ -177,6 +191,7 @@ export function sanitizeArchitectProject(
     voids: hasUpperFloor ? voids : [],
     staircases: hasUpperFloor ? staircases : [],
     fireplaces: fireplaces.filter((f) => hasUpperFloor || f.floor === 1),
+    mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),
     updatedAt: new Date().toISOString(),
   };
 }
