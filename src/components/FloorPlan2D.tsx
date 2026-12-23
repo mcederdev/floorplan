@@ -52,6 +52,8 @@ import {
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getFirstFlight,
+  getStairwell,
   getStairwellWalls,
   snap,
 } from '../utils/geometry';
@@ -1917,14 +1919,22 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const flightW = (sw - 4) / 2;
                 const steps = 8;
                 const isRot = st.startSide === 'north';
+                const firstFlight = getFirstFlight(st);
+                const mirrored = firstFlight !== (isRot ? 'east' : 'west');
                 // Open side in the unrotated drawing: flight 1 is to the left, flight 2 to the right
-                const railX = st.glassRailingSide === (isRot ? 'west' : 'east') ? sx + sw : sx;
+                const railX = st.glassRailingSide === firstFlight ? sx : sx + sw;
                 const cxS = sx + sw / 2;
                 const cyS = sy + sd / 2;
                 const outer = activeFloor === 2 ? getStairwellWalls(project, st) : [];
                 return (
                   <g key={st.id} pointerEvents="none" data-obstacle>
-                    <g transform={isRot ? `rotate(180 ${cxS} ${cyS})` : undefined}>
+                    <g
+                      transform={
+                        [isRot && `rotate(180 ${cxS} ${cyS})`, mirrored && `translate(${cxS * 2} 0) scale(-1 1)`]
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
+                    >
                       {/* Background base */}
                       <rect x={sx} y={sy} width={sw} height={sd} fill="#F5EFE6" stroke="#5B5349" strokeWidth={1.1} />
                       {/* Mid-landing */}
@@ -1980,7 +1990,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     </text>
                     <text
                       // Up starts on the first flight, down on the second
-                      x={isRot === (activeFloor === 1) ? sx + sw - flightW / 2 : sx + flightW / 2}
+                      x={(firstFlight === 'east') === (activeFloor === 1) ? sx + sw - flightW / 2 : sx + flightW / 2}
                       y={isRot ? sy + 16 : sy + sd - 14}
                       textAnchor="middle"
                       fontSize={8}
@@ -2010,13 +2020,24 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 );
               }
 
-              const steps = 14;
+              const steps = 16;
+              // Upstairs only the opening is seen; downstairs the top of the stairs is open floor with headroom
+              const well = getStairwell(st);
               const verticalRun = st.startSide === 'north' || st.startSide === 'south';
               const goesDownScreen = st.startSide === 'north';
               const railX = st.glassRailingSide === 'west' ? sx : st.glassRailingSide === 'east' ? sx + sw : null;
 
+              const outer = activeFloor === 2 ? getStairwellWalls(project, st) : [];
+              const [wx, wy, ww, wd] = [well.x, well.y, well.width, well.depth].map((n) => n * SCALE);
+              const clear = 0.24;
               return (
                 <g key={st.id} pointerEvents="none" data-obstacle>
+                 {activeFloor === 2 && (
+                   <clipPath id={`trapphal-${st.id}`}>
+                     <rect x={wx - 3} y={wy - 1} width={ww + 6} height={wd + 2} />
+                   </clipPath>
+                 )}
+                 <g clipPath={activeFloor === 2 ? `url(#trapphal-${st.id})` : undefined}>
                   <rect
                     x={sx}
                     y={sy}
@@ -2027,6 +2048,19 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     stroke="#5B5349"
                     strokeWidth={1.1}
                   />
+                  {activeFloor === 1 && verticalRun && (
+                    <rect
+                      x={sx + 1}
+                      y={goesDownScreen ? sy + sd * (1 - clear) : sy}
+                      width={sw - 2}
+                      height={sd * clear}
+                      fill="#FFFFFF"
+                      fillOpacity={0.75}
+                      stroke="#5B5349"
+                      strokeWidth={0.9}
+                      strokeDasharray="4 3"
+                    />
+                  )}
                   {Array.from({ length: steps - 1 }).map((_, i) => {
                     const t = (i + 1) / steps;
                     if (verticalRun) {
@@ -2069,17 +2103,38 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       />
                       <text
                         x={sx + sw / 2}
-                        y={goesDownScreen ? sy + 24 : sy + sd - 16}
+                        y={
+                          activeFloor === 1
+                            ? goesDownScreen ? sy + 24 : sy + sd - 16
+                            : goesDownScreen ? sy + sd - 26 : sy + 34
+                        }
                         textAnchor="middle"
                         fontSize={8.5}
                         fontWeight={600}
                         fill="#1E3B5C"
+                        stroke="#F5EFE6"
+                        strokeWidth={5}
+                        style={{ paintOrder: 'stroke' }}
                         fontFamily="DM Sans, sans-serif"
                       >
                         {activeFloor === 1 ? 'Upp' : 'Ner'}
                       </text>
                     </g>
                   )}
+                 </g>
+                  {/* Outer walls round the opening upstairs */}
+                  {outer.map((side) => (
+                    <line
+                      key={side}
+                      x1={side === 'east' ? wx + ww : wx}
+                      y1={side === 'south' ? wy + wd : wy}
+                      x2={side === 'west' ? wx : wx + ww}
+                      y2={side === 'north' ? wy : wy + wd}
+                      stroke="#1D2025"
+                      strokeWidth={9}
+                      strokeLinecap="square"
+                    />
+                  ))}
                 </g>
               );
             })}
@@ -2103,6 +2158,17 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 return (
                   <g key={w.id} pointerEvents="none" data-obstacle>
                     <rect x={w.x * SCALE} y={w.y * SCALE - 5} width={w.width * SCALE} height={10} fill="#FFFFFF" />
+                    {project.shading?.glassWalls && (
+                      <line
+                        x1={w.x * SCALE}
+                        x2={(w.x + w.width) * SCALE}
+                        y1={w.y * SCALE + (w.facing === 'north' ? -9 : 9)}
+                        y2={w.y * SCALE + (w.facing === 'north' ? -9 : 9)}
+                        stroke="#6B7280"
+                        strokeWidth={1.4}
+                        strokeDasharray="7 3 1.5 3"
+                      />
+                    )}
                     <rect x={w.x * SCALE} y={top} width={w.width * SCALE} height={depth} fill="#EEF4FA" />
                     {getGlassPanels(w, 0).map((p) => (
                       <line key={p.x} x1={p.x * SCALE} y1={p.y * SCALE} x2={(p.x + p.width) * SCALE} y2={p.y * SCALE} stroke="#274C77" strokeWidth={2.4} />

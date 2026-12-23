@@ -1,5 +1,6 @@
 import React from 'react';
-import type { Garden, GardenArea } from '../types/architecture';
+import type { Garden, GardenArea, GardenFence } from '../types/architecture';
+import { getFenceParts, isFenceAlongX } from '../utils/fence';
 import { FURNISHINGS, getFurnishings } from '../utils/furnishings';
 import { getBedPlants, getCarportParts, getDoorWidth, type PlantKind } from '../utils/garden';
 import { FurnishingSymbol } from './FurnishingSymbol';
@@ -82,6 +83,27 @@ const Carport: React.FC<{ carport: GardenArea; scale: number }> = ({ carport, sc
   );
 };
 
+/** Fixed glass as a thin line, gates with the swing of the door */
+const Fence: React.FC<{ fence: GardenFence; scale: number }> = ({ fence, scale }) => (
+  <g transform={`translate(${fence.x * scale} ${fence.y * scale})${isFenceAlongX(fence) ? '' : ' rotate(90)'}`} fill="none" stroke="#2F7F8C">
+    {getFenceParts(fence).map(({ gate, from, to }) => {
+      const a = from * scale;
+      const b = to * scale;
+      const r = b - a;
+      return gate ? (
+        <g key={from}>
+          <path d={`M${b} 0A${r} ${r} 0 0 1 ${a} ${r}`} strokeWidth={0.9} strokeDasharray="3 2" />
+          <line x1={a} y1={0} x2={a} y2={r} strokeWidth={1.8} />
+          <circle cx={a} r={2.2} fill="#2F7F8C" stroke="none" />
+          <circle cx={b} r={2.2} fill="#2F7F8C" stroke="none" />
+        </g>
+      ) : (
+        <line key={from} x1={a} x2={b} strokeWidth={2.4} />
+      );
+    })}
+  </g>
+);
+
 interface GardenPlanProps {
   garden: Garden;
   scale: number;
@@ -142,6 +164,9 @@ export const GardenPlan: React.FC<GardenPlanProps> = ({ garden, scale, showFurni
         <Bed key={a.id} bed={a} scale={scale} />
       ))}
       {symbols}
+      {garden.fences?.map((f) => (
+        <Fence key={f.id} fence={f} scale={scale} />
+      ))}
       {of('pool').map((a) => label(a, a.depth / 2 + 0.1))}
       {of('deck').map((a) => a.label && label(a, 0.8))}
       {of('paving').map((a) => a.label && label(a, a.depth / 2 + 0.1))}

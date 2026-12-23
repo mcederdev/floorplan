@@ -4,6 +4,7 @@ import type {
   Furnishing,
   FurnishingKind,
   Garden,
+  GardenFence,
   GlassWall,
   HouseProject,
   MediaWall,
@@ -11,6 +12,7 @@ import type {
   Room,
   RoomType,
   Skylight,
+  SunShading,
   Staircase,
   Terrace,
   WallSide,
@@ -184,6 +186,23 @@ export function sanitizeArchitectProject(
           ...(typeof a.storageLabel === 'string' && { storageLabel: text(a.storageLabel, 'Förråd') }),
         }),
       })),
+      fences: Array.isArray(g.fences)
+        ? list(g.fences, 16).map((f, i): GardenFence => {
+            const alongX = (Number(f.width) || 0) >= (Number(f.depth) || 0);
+            const length = meters(alongX ? f.width : f.depth, 4, 0.6, 60);
+            return {
+              id: text(f.id, `staket-${i}`),
+              x: meters(f.x, size.x, -40, 80),
+              y: meters(f.y, size.y, -40, 80),
+              width: alongX ? length : 0,
+              depth: alongX ? 0 : length,
+              gates: list(f.gates, 4).map((gate) => {
+                const width = meters(gate.width, 1, 0.8, Math.min(1.6, Math.max(0.8, length)));
+                return { width, offset: meters(gate.offset, 0, 0, Math.max(0, length - width)) };
+              }),
+            };
+          })
+        : base?.garden?.fences,
       furniture: cleanFurniture(g, size, base?.garden, 120, 80),
     };
   };
@@ -202,6 +221,8 @@ export function sanitizeArchitectProject(
     ...box(s, 0.8, 6),
     shape: oneOf(s.shape, ['straight', 'u-turn'], prev?.shape ?? 'straight'),
     startSide: oneOf(s.startSide, SIDES, prev?.startSide ?? 'south'),
+    firstFlight:
+      s.firstFlight === undefined ? prev?.firstFlight : oneOf(s.firstFlight, ['west', 'east'], prev?.firstFlight ?? 'west'),
   }));
   const fireplaces = merge<Fireplace>('fireplaces', 3, (f, i, prev) => ({
     id: text(f.id, `kamin-${i}`),
@@ -226,6 +247,14 @@ export function sanitizeArchitectProject(
     id: text(s.id, `takfonster-${i}`),
     ...box({ width: 0.94, depth: 1.3, ...s }, 0.4, 3),
   }));
+  const rawShading = isRaw(raw.shading) ? raw.shading : undefined;
+  const shading: SunShading | undefined = rawShading
+    ? {
+        glassWalls: rawShading.glassWalls === true,
+        skylights: rawShading.skylights === true,
+        pergola: rawShading.pergola === true,
+      }
+    : base?.shading;
   const mediaWalls = merge<MediaWall>('mediaWalls', 2, (m, i, prev) => ({
     id: text(m.id, `tv-${i}`),
     label: text(m.label, prev?.label ?? 'Tv-vägg'),
@@ -274,6 +303,7 @@ export function sanitizeArchitectProject(
     garden,
     glassWalls,
     skylights,
+    shading,
     mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),
     updatedAt: new Date().toISOString(),
   };

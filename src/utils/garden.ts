@@ -1,4 +1,5 @@
-import type { Furnishing, Garden, GardenArea, HouseProject } from '../types/architecture';
+import type { Furnishing, Garden, GardenArea, GardenFence, HouseProject } from '../types/architecture';
+import { getFenceLength, isFenceAlongX } from './fence';
 import { flipFurniture } from './furnishings';
 import { PLINTH_H, subtractRects } from './geometry';
 
@@ -104,7 +105,16 @@ export function flipGarden(
     ...(axis === 'x' && a.screen && { screen: a.screen === 'west' ? 'east' : 'west' }),
     ...(axis === 'y' && a.facing && { facing: a.facing === 'north' ? 'south' : 'north' }),
   });
+  const turnFence = (f: GardenFence): GardenFence => ({
+    ...turn(f),
+    ...(f.gates && {
+      gates:
+        axis === (isFenceAlongX(f) ? 'x' : 'y')
+          ? f.gates.map((g) => ({ ...g, offset: cm(getFenceLength(f) - g.offset - g.width) }))
+          : f.gates,
+    }),
+  });
   const furniture: Furnishing[] | undefined = flipFurniture(garden, axis);
-  return { ...turn(garden), areas: garden.areas.map(turnArea), furniture };
+  return { ...turn(garden), areas: garden.areas.map(turnArea), ...(garden.fences && { fences: garden.fences.map(turnFence) }), furniture };
 }
 

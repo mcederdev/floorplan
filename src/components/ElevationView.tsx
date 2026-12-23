@@ -30,6 +30,7 @@ import {
   isTerraceSouth,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getStairwell,
   getStairwellWalls,
 } from '../utils/geometry';
 import { getDeckHeight } from '../utils/garden';
@@ -253,6 +254,9 @@ function buildFacade(project: HouseProject, side: WallSide) {
               {rect('p', p.x + 0.035, p.x + p.width - 0.035, PLINTH_H + 0.05, PLINTH_H + GLASS_WALL_H - 0.02, { fill: GLASS })}
             </g>
           ))}
+          {/* Box of the outdoor screen, rolled up */}
+          {project.shading?.glassWalls &&
+            rect('s', w.x - 0.03, w.x + w.width + 0.03, PLINTH_H + GLASS_WALL_H + 0.06, PLINTH_H + GLASS_WALL_H + 0.19, { fill: trim, stroke: line, strokeWidth: 0.6 })}
         </g>
       ),
     });
@@ -274,8 +278,9 @@ function buildFacade(project: HouseProject, side: WallSide) {
   if ((side === 'east' || side === 'west') && twoStory) {
     for (const st of project.staircases ?? []) {
       if (!getStairwellWalls(project, st).includes(side)) continue;
-      const w = Math.min(1.2, st.depth - 0.8);
-      const c = st.y + st.depth / 2;
+      const well = getStairwell(st);
+      const w = Math.min(1.2, well.depth - 0.8);
+      const c = well.y + well.depth / 2;
       parts.push({
         near: nearness(side === 'east' ? st.x + st.width : st.x) + 0.01,
         el: rect(st.id, c - w / 2, c + w / 2, f2Base + 0.83, f2Base + 2.21, {

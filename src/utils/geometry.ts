@@ -542,6 +542,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       x: flipX(st.x, st.width),
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
+      firstFlight: getFirstFlight(st) === 'west' ? ('east' as const) : ('west' as const),
     })),
     garden: flipGarden(project.garden, 'x', flipX),
     glassWalls: project.glassWalls?.map((w) => ({
@@ -609,6 +610,7 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       y: flipY(st.y, st.depth),
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
+      firstFlight: getFirstFlight(st),
     })),
     garden: flipGarden(project.garden, 'y', flipY),
     glassWalls: project.glassWalls?.map((w) => ({
@@ -646,22 +648,38 @@ export const PLINTH_H = 0.38;
 export const FLOOR_SLAB_H = 0.26;
 export const WALL_THICK = 0.24;
 
+/** The opening in the upper floor above a staircase. The lowest steps of long stairs can run in under the floor. */
+export function getStairwell(st: Staircase): PlanRect {
+  const { x, y, width, depth } = st;
+  const long = st.startSide === 'north' || st.startSide === 'south' ? depth : width;
+  const cut = st.wellLength ? Math.max(0, long - st.wellLength) : 0;
+  if (st.startSide === 'north') return { x, y: y + cut, width, depth: depth - cut };
+  if (st.startSide === 'south') return { x, y, width, depth: depth - cut };
+  if (st.startSide === 'west') return { x: x + cut, y, width: width - cut, depth };
+  return { x, y, width: width - cut, depth };
+}
+
+/** The half of a U-turn staircase that starts on the ground floor */
+export const getFirstFlight = (st: Staircase): 'west' | 'east' =>
+  st.firstFlight ?? (st.startSide === 'north' ? 'east' : 'west');
+
 /** Sides where a stairwell outside the rooms of the upper floor needs outer walls of its own there */
 export function getStairwellWalls(project: HouseProject, st: Staircase): WallSide[] {
+  const well = getStairwell(st);
   const inside = [...getFloorRooms(project, 2), ...(project.voids ?? [])].some(
     (r) =>
-      r.x <= st.x + 0.1 &&
-      r.x + r.width >= st.x + st.width - 0.1 &&
-      r.y <= st.y + 0.1 &&
-      r.y + r.depth >= st.y + st.depth - 0.1
+      r.x <= well.x + 0.1 &&
+      r.x + r.width >= well.x + well.width - 0.1 &&
+      r.y <= well.y + 0.1 &&
+      r.y + r.depth >= well.y + well.depth - 0.1
   );
   if (inside || !hasSecondFloor(project)) return [];
   const b = getBounds(getShellRooms(project));
   const gaps: Record<WallSide, number> = {
-    north: st.y - b.minY,
-    south: st.y + st.depth - b.maxY,
-    west: st.x - b.minX,
-    east: st.x + st.width - b.maxX,
+    north: well.y - b.minY,
+    south: well.y + well.depth - b.maxY,
+    west: well.x - b.minX,
+    east: well.x + well.width - b.maxX,
   };
   return (Object.keys(gaps) as WallSide[]).filter((side) => Math.abs(gaps[side]) < 0.15);
 }
@@ -676,7 +694,7 @@ export function getShellRooms(project: HouseProject): Room[] {
   if (!hasSecondFloor(project)) return getFloorRooms(project, 1);
   const extra = [
     ...(project.voids ?? []).filter((v) => v.openToRidge).map((v) => ({ ...v, name: v.label })),
-    ...(project.staircases ?? []).map((st) => ({ ...st, id: `v-${st.id}`, name: 'Trapphus' })),
+    ...(project.staircases ?? []).map((st) => ({ ...getStairwell(st), id: `v-${st.id}`, name: 'Trapphus' })),
   ].map(
     ({ id, name, x, y, width, depth }): Room => ({
       id,
@@ -1016,7 +1034,8 @@ export const MEDIA_WALL_THICK = 0.12;
  */
 export function getMediaLayout(m: MediaWall) {
   const front = Math.min(m.length / 2 - 0.25, getScreenSize(m.screenInches).width / 2 + 0.4);
-  const sofaWidth = Math.min(2.6, m.length - 0.4);
+  // A sofa well into the room may be wider than the wall behind the screen
+  const sofaWidth = m.seatDistance > 3 ? 2.6 : Math.min(2.6, m.length - 0.4);
   return {
     sofaWidth,
     benchWidth: Math.min(2 * front - 0.36, 2),
@@ -1063,7 +1082,9 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
         Math.abs(dirX > 0 ? cornerX - r.x : cornerX - r.x - r.width) < 0.3 &&
         Math.abs(dirY > 0 ? cornerY - r.y : cornerY - r.y - r.depth) < 0.8
     );
-    if (!room || getRoomMediaWalls(project, room).length === 0) return [];
+    const tvs = room ? getRoomMediaWalls(project, room) : [];
+    // With the TV next to the stove, the sofa already faces both
+    if (tvs.length === 0 || tvs.some((m) => Math.hypot(m.x - cornerX, m.y - cornerY) < 3.2)) return [];
     // Clear of the tracks of a sliding glass wall beside the stove
     const inset = (project.glassWalls ?? []).some((w) => fp.floor === 1 && Math.abs(w.y - cornerY) < 0.3)
       ? 0.55

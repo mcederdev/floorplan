@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildFences } from './fence3d';
 import type { Garden, GardenArea } from '../types/architecture';
 import { getFurnishings, type PlacedFurnishing } from './furnishings';
 import { buildFurnishings } from './furnishings3d';
@@ -272,6 +273,7 @@ export function buildGarden(
     group.add(buildPool(pool, inDeck ? deckHeight : 0.03, inDeck));
   }
 
+  group.add(buildFences(garden, deckHeight));
   for (const a of garden.areas) if (a.kind === 'carport') group.add(buildCarport(a, materials));
 
   const entries: { piece: Piece; place: THREE.Matrix4 }[] = [];

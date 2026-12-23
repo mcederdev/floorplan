@@ -59,15 +59,16 @@ const ROOMS: Record<string, Entry[]> = {
   ],
   'vb-living': [
     ['picture', 11.75, 16.04, 'n', 0.6, undefined, RUST],
-    ['tree', 15.98, 15.65, 'n', 0.6],
-    ['round-rug', 16.5, 9.4, 's', 2.2, 2.2, INK],
-    ['side-table', 17.25, 9.3, 's', 0.4],
-    ['plant', 18.62, 10.72, 'w', 0.4],
-    ['round-rug', 17.8, 15.3, 'n', 1.4, 1.4, SAND],
-    ['armchair', 17.9, 15.35, 'w', undefined, undefined, SAGE],
-    ['floor-lamp', 18.6, 15.75, 'w'],
-    ['side-table', 18.6, 14.85, 'w', 0.38],
-    ['pendant', 14.2, 12.0, 's', 0.6],
+    // Reading corner in the calm part of the room
+    ['bookcase', 13.15, 15.9, 'n', 1.7],
+    ['bookcase', 14.87, 15.9, 'n', 1.7],
+    ['round-rug', 14.0, 13.9, 's', 2.8, 2.8, INK],
+    ['armchair', 12.95, 14.0, 'e', undefined, undefined, '#C79A4B'],
+    ['armchair', 15.05, 14.0, 'w', undefined, undefined, '#C79A4B'],
+    ['side-table', 14.0, 14.0, 's', 0.55],
+    ['tree', 16.0, 15.65, 'n', 0.55],
+    ['floor-lamp', 12.35, 15.0, 'n'],
+    ['pendant', 14.0, 13.9, 's', 0.6],
   ],
   'vb-hall': [
     ['rug', 4.9, 14.0, 'n', 1.0, 0.55, '#6B6660'],
@@ -108,12 +109,12 @@ const ROOMS: Record<string, Entry[]> = {
   'vb-passage': [
     ['rug', 5.4, 5.4, 'w', 2.4, 1.6, SAND],
     ['sofa', 5.77, 5.4, 'w', 1.9, 0.92, NAVY],
-    ['tree', 6.0, 3.98, 'w', 0.5],
-    ['plant', 4.35, 3.98, 'e', 0.4],
+    ['tree', 6.09, 4.05, 'w', 0.45],
+    // Hooks for towels inside the door from the pool
+    ['coat-rack', 4.17, 4.75, 'e', 0.9],
     ['side-table', 6.0, 6.62, 'w', 0.4],
     ['bookcase', 6.15, 7.7, 'w', 1.6],
-    ['picture', 4.08, 4.6, 'e', 0.6, undefined, RUST],
-    ['picture', 4.08, 6.75, 'e', 0.9, undefined, NAVY],
+        ['picture', 4.08, 6.75, 'e', 0.9, undefined, NAVY],
     ['pendant', 5.2, 5.4, 's', 0.5],
     ['pendant', 5.2, 8.0, 's', 0.35],
     ['blind', 6.22, 5.5, 'w', 1.9, undefined, SAND],
@@ -206,11 +207,12 @@ const ROOMS: Record<string, Entry[]> = {
     ['tree', 10.71, 14.05, 'n', 0.4],
   ],
   'vb2-corridor': [
-    ['rug', 13.9, 10.5, 's', 5.0, 0.75, SAND],
+    ['rug', 14.4, 10.5, 's', 5.8, 0.75, SAND],
     ['picture', 11.7, 11.02, 'n', 0.6, undefined, SAGE],
     ['picture', 13.95, 11.02, 'n', 0.6, undefined, RUST],
     ['picture', 14.95, 11.02, 'n', 0.6, undefined, OCHRE],
     ['picture', 15.95, 11.02, 'n', 0.6, undefined, NAVY],
+    ['picture', 16.95, 11.02, 'n', 0.6, undefined, SAGE],
   ],
   'vb2-room2': [
     ['bookcase', 11.24, 12.7, 'e', 3.0],
@@ -223,22 +225,23 @@ const ROOMS: Record<string, Entry[]> = {
     ['desk', 15.85, 13.96, 'n', 1.4],
     ['desk-chair', 14.3, 13.4, 's'],
     ['desk-chair', 15.85, 13.4, 's'],
-    ['picture', 16.72, 12.8, 'w', 0.8, undefined, OCHRE],
+    ['picture', 17.72, 12.8, 'w', 0.8, undefined, OCHRE],
+    ['sideboard', 17.52, 12.8, 'w', 1.6],
     ['blind', 14.8, 14.22, 'n', 2.5, undefined, SAND],
   ],
-  'vb2-stairs': [['plant', 18.6, 10.2, 'w', 0.36]],
 };
 
 const TERRACES: Record<string, Entry[]> = {
   'vb-terrace': [
     ['rug', 10.0, 5.55, 's', 3.5, 2.6, GREY],
     ['dining-table', 10.0, 5.55, 's', 2.4, 1.0],
-    ['outdoor-kitchen', 6.92, 5.55, 'e', 3.5],
-    ['rug', 16.4, 5.4, 's', 3.4, 2.8, GREY],
-    ['outdoor-sofa', 16.4, 4.4, 's', 2.4],
-    ['outdoor-chair', 15.6, 6.45, 'n'],
-    ['outdoor-chair', 17.2, 6.45, 'n'],
-    ['coffee-table', 16.4, 5.4, 's', 1.2, 0.65],
+    // Nothing to climb on within a metre of the pool fence
+    ['outdoor-kitchen', 6.92, 5.95, 'e', 3.0],
+    ['rug', 17.0, 5.75, 's', 3.4, 2.7, GREY],
+    ['outdoor-sofa', 18.3, 5.75, 'w', 2.3],
+    ['outdoor-chair', 15.95, 5.1, 'e'],
+    ['outdoor-chair', 15.95, 6.4, 'e'],
+    ['coffee-table', 17.15, 5.75, 'e', 1.2, 0.65],
   ],
   'vb2-balcony-s': [
     ['outdoor-chair', 14.7, 15.1, 's'],
