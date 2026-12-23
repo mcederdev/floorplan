@@ -1107,7 +1107,7 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
     );
     const tvs = room ? getRoomMediaWalls(project, room) : [];
     // With the TV next to the stove, the sofa already faces both
-    if (tvs.length === 0 || tvs.some((m) => Math.hypot(m.x - cornerX, m.y - cornerY) < 3.2)) return [];
+    if (tvs.length === 0 || tvs.some((m) => Math.hypot(m.x - cornerX, m.y - cornerY) < 4)) return [];
     // Clear of the tracks of a sliding glass wall beside the stove
     const inset = (project.glassWalls ?? []).some((w) => fp.floor === 1 && Math.abs(w.y - cornerY) < 0.3)
       ? 0.55
