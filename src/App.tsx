@@ -37,6 +37,7 @@ import {
   mirrorProjectHorizontally,
   mirrorProjectVertically,
 } from './utils/geometry';
+import { resizeFurniture } from './utils/furnishings';
 
 // Three.js is by far the largest part of the app, so it loads when the 3D tab first opens
 const HouseViewer3D = lazy(() =>
@@ -186,7 +187,13 @@ export default function App() {
     (roomId: string, patch: Partial<Room>, pushHistory = true) => {
       const next: HouseProject = {
         ...project,
-        rooms: project.rooms.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
+        rooms: project.rooms.map((r) => {
+          if (r.id !== roomId) return r;
+          const room = { ...r, ...patch };
+          // Another kind of room gets its standard furniture, a new size keeps what stands there
+          const furniture = room.type === r.type ? resizeFurniture(r.furniture, r, room) : undefined;
+          return { ...room, furniture };
+        }),
       };
       commitProjectChange(next, pushHistory);
     },

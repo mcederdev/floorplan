@@ -1,19 +1,20 @@
 import type { HouseProject } from '../types/architecture';
+import { furnishBjorkhagen } from './bjorkhagenFurniture';
 
 export const PRESET_PROJECTS: HouseProject[] = [
-  {
+  furnishBjorkhagen({
     id: 'villa-bjorkhagen',
     name: 'Villa Björkhagen',
     style: 'Liggande L-villa i 2 plan',
     description:
-      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, en glasvägg mot altanen som går att öppna helt, takfönster, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, takfönster, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
     roofType: 'gable',
     roofPitchDeg: 22,
     ceilingHeight: 2.7,
     facadeMaterial: 'black-timber',
     roofColor: '#2B2E33',
     trimColor: '#1E2024',
-    updatedAt: '2026-12-23T20:00:00Z',
+    updatedAt: '2026-12-23T21:00:00Z',
     rooms: [
       // === PLAN 1 ===
       // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) om plan 2
@@ -48,7 +49,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floorFinish: 'oak',
         openPlanSides: ['east'],
         openings: [
-          { id: 'op-5', side: 'south', type: 'window', offset: 1.7, width: 1.8 },
+          { id: 'op-5', side: 'south', type: 'window', offset: 2.05, width: 1.6 },
         ],
       },
       {
@@ -127,7 +128,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floorFinish: 'tile',
         openings: [
           { id: 'op-16', side: 'east', type: 'door', offset: 0.8, width: 0.8 },
-          { id: 'op-17', side: 'west', type: 'window', offset: 0.7, width: 1.0 },
+          { id: 'op-17', side: 'west', type: 'window', offset: 0.4, width: 1.0 },
         ],
       },
       {
@@ -379,7 +380,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         id: 'vb-tv',
         label: 'Tv-vägg',
         floor: 1,
-        x: 13.9,
+        x: 14.2,
         y: 16.06,
         length: 3.6,
         facing: 'north',
@@ -421,7 +422,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         hasJacuzzi: true,
       },
     ],
-  },
+  }),
   {
     id: 'funkis-solbacken',
     name: 'Villa Solbacken',

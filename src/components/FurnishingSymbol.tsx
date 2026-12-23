@@ -1,0 +1,346 @@
+import React from 'react';
+import { FURNISHINGS, getSeats, type PlacedFurnishing } from '../utils/furnishings';
+
+const STROKE = '#7A818C';
+const FILL = 'rgba(255,255,255,0.86)';
+const SOFT = 'rgba(130,140,155,0.18)';
+const WOOD = '#EBDFCD';
+const WOOD_LINE = '#8C7152';
+const GREEN = '#A9C09A';
+const GREEN_LINE = '#5E7B50';
+
+const TURN = { south: 0, west: 90, north: 180, east: 270 } as const;
+
+/** Letters used for appliances on Swedish floor plans */
+const LETTERS: Partial<Record<PlacedFurnishing['kind'], string>> = {
+  fridge: 'K',
+  freezer: 'F',
+  'oven-tower': 'U/M',
+  dishwasher: 'DM',
+  'wine-fridge': 'VIN',
+  washer: 'TM',
+  dryer: 'TT',
+  'heat-pump': 'VP',
+  wardrobe: 'G',
+};
+
+/** A piece of furniture seen from above. Its back is up and its front down until it is turned. */
+export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number }> = ({ item, scale }) => {
+  const w = item.width * scale;
+  const d = item.depth * scale;
+  const turn = TURN[item.facing];
+  const l = -w / 2;
+  const t = -d / 2;
+  const line = { stroke: STROKE, strokeWidth: 0.8, fill: 'none' };
+  const body = (fill = FILL, stroke = STROKE, rx = 1.5) => (
+    <rect x={l} y={t} width={w} height={d} rx={rx} fill={fill} stroke={stroke} strokeWidth={0.95} />
+  );
+  const letter = LETTERS[item.kind];
+
+  const draw = () => {
+    switch (item.kind) {
+      case 'rug':
+        return (
+          <rect x={l} y={t} width={w} height={d} rx={2} fill={item.color ?? '#D8CBB6'} fillOpacity={0.3} stroke="#B3A78F" strokeWidth={0.75} strokeDasharray="3 2" />
+        );
+      case 'round-rug':
+        return (
+          <ellipse rx={w / 2} ry={d / 2} fill={item.color ?? '#D8CBB6'} fillOpacity={0.3} stroke="#B3A78F" strokeWidth={0.75} strokeDasharray="3 2" />
+        );
+      case 'pendant':
+        return (
+          <ellipse rx={w / 2} ry={Math.min(w, 0.3 * scale) / 2} fill="none" stroke="#B98E45" strokeWidth={0.8} strokeDasharray="2 2" />
+        );
+      case 'picture':
+      case 'mirror':
+        return <rect x={l} y={-1.2} width={w} height={2.4} fill={item.kind === 'mirror' ? '#8FB4CC' : item.color ?? WOOD_LINE} />;
+      case 'curtain':
+        return (
+          <>
+            {[l, w / 2 - w * 0.14].map((x) => (
+              <rect key={x} x={x} y={-1.5} width={w * 0.14} height={3} rx={1.5} fill={item.color ?? '#C9C4BA'} stroke={STROKE} strokeWidth={0.5} />
+            ))}
+          </>
+        );
+      case 'blind':
+        return <line x1={l} y1={0} x2={w / 2} y2={0} stroke={STROKE} strokeWidth={0.7} strokeDasharray="2 2" />;
+      case 'wall-cabinet':
+        return <rect x={l} y={t} width={w} height={d} fill="none" stroke={STROKE} strokeWidth={0.7} strokeDasharray="4 2.5" />;
+      case 'worktop':
+        return body('#F4F2EE');
+      case 'cabinet':
+        return <line x1={l} y1={d / 2} x2={w / 2} y2={d / 2} {...line} strokeWidth={0.5} />;
+      case 'sink':
+        return (
+          <>
+            <rect x={l + w * 0.12} y={t + d * 0.2} width={w * 0.44} height={d * 0.58} rx={2} {...line} fill={SOFT} />
+            <rect x={l + w * 0.61} y={t + d * 0.2} width={w * 0.27} height={d * 0.58} rx={2} {...line} />
+            <circle cx={l + w * 0.34} cy={t + d * 0.1} r={1.4} fill={STROKE} />
+          </>
+        );
+      case 'hob':
+        return (
+          <>
+            <rect x={l + w * 0.06} y={t + d * 0.1} width={w * 0.88} height={d * 0.8} rx={2} fill="#4A5058" />
+            {[-0.24, 0.24].flatMap((x) =>
+              [-0.2, 0.2].map((y) => (
+                <circle key={`${x}${y}`} cx={w * x} cy={d * y} r={d * (x === y ? 0.15 : 0.12)} fill="none" stroke="#E3E6EA" strokeWidth={0.8} />
+              ))
+            )}
+          </>
+        );
+      case 'dining-table': {
+        const { perSide, ends } = getSeats(item.width);
+        const c = 0.42 * scale;
+        const chair = { width: c, height: c, rx: 3, fill: FILL, stroke: STROKE, strokeWidth: 0.9 };
+        return (
+          <>
+            {Array.from({ length: perSide }, (_, i) => {
+              const x = l + (w * (i + 0.5)) / perSide - c / 2;
+              return (
+                <React.Fragment key={i}>
+                  <rect x={x} y={t - c * 0.8} {...chair} />
+                  <rect x={x} y={-t - c * 0.2} {...chair} />
+                </React.Fragment>
+              );
+            })}
+            {ends && (
+              <>
+                <rect x={l - c * 0.8} y={-c / 2} {...chair} />
+                <rect x={-l - c * 0.2} y={-c / 2} {...chair} />
+              </>
+            )}
+            {body('#FFFFFF', STROKE, 3)}
+          </>
+        );
+      }
+      case 'sofa':
+      case 'outdoor-sofa': {
+        const arm = 0.17 * scale;
+        const back = 0.24 * scale;
+        const seats = item.width > 2 ? 3 : 2;
+        return (
+          <>
+            {body(FILL, STROKE, 4)}
+            <rect x={l} y={t} width={w} height={back} rx={3} fill={SOFT} {...{ stroke: STROKE, strokeWidth: 0.8 }} />
+            <rect x={l} y={t} width={arm} height={d} rx={3} fill={SOFT} stroke={STROKE} strokeWidth={0.8} />
+            <rect x={-l - arm} y={t} width={arm} height={d} rx={3} fill={SOFT} stroke={STROKE} strokeWidth={0.8} />
+            {Array.from({ length: seats - 1 }, (_, i) => {
+              const x = l + arm + ((w - 2 * arm) * (i + 1)) / seats;
+              return <line key={i} x1={x} y1={t + back} x2={x} y2={-t} {...line} />;
+            })}
+          </>
+        );
+      }
+      case 'armchair':
+      case 'outdoor-chair':
+        return (
+          <>
+            {body(FILL, STROKE, 5)}
+            <path
+              d={`M${l + w * 0.18} ${-t} V${t + d * 0.28} H${-l - w * 0.18} V${-t}`}
+              {...line}
+            />
+          </>
+        );
+      case 'barstool':
+      case 'pouf':
+      case 'side-table':
+      case 'floor-lamp':
+      case 'bucket':
+        return (
+          <>
+            <circle r={w / 2} fill={item.kind === 'side-table' ? WOOD : FILL} stroke={STROKE} strokeWidth={0.9} />
+            {item.kind !== 'side-table' && <circle r={w * 0.28} fill={item.kind === 'floor-lamp' ? '#F2D9A0' : SOFT} stroke={STROKE} strokeWidth={0.6} />}
+          </>
+        );
+      case 'desk-chair':
+        return (
+          <>
+            <circle r={w * 0.4} fill={SOFT} stroke={STROKE} strokeWidth={0.9} />
+            <path d={`M${-w * 0.32} ${t + d * 0.2} Q0 ${t - d * 0.08} ${w * 0.32} ${t + d * 0.2}`} {...line} strokeWidth={2} />
+          </>
+        );
+      case 'desk':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            <rect x={-w * 0.17} y={t + 3} width={w * 0.34} height={3} fill="#5B6370" />
+            <rect x={-w * 0.13} y={t + d * 0.52} width={w * 0.26} height={d * 0.24} rx={1} {...line} />
+          </>
+        );
+      case 'bed': {
+        const pillows = item.width > 1.35 ? 2 : 1;
+        const pw = w / pillows;
+        return (
+          <>
+            {body(FILL, STROKE, 2.5)}
+            <rect x={l} y={t} width={w} height={0.09 * scale} fill="#B79F80" stroke={WOOD_LINE} strokeWidth={0.6} />
+            {Array.from({ length: pillows }, (_, i) => (
+              <rect key={i} x={l + pw * i + 4} y={t + 0.15 * scale} width={pw - 8} height={0.38 * scale} rx={3} fill="#FFFFFF" stroke={STROKE} strokeWidth={0.8} />
+            ))}
+            <rect x={l + 1} y={t + 0.68 * scale} width={w - 2} height={d - 0.68 * scale - 1} rx={2} fill={item.color ?? '#A9ABA8'} fillOpacity={0.35} stroke={STROKE} strokeWidth={0.7} />
+          </>
+        );
+      }
+      case 'bookcase':
+      case 'open-wardrobe': {
+        const n = Math.max(3, Math.round(item.width / 0.28));
+        return (
+          <>
+            {body(item.kind === 'bookcase' ? WOOD : FILL, WOOD_LINE)}
+            {Array.from({ length: n - 1 }, (_, i) => {
+              const x = l + (w * (i + 1)) / n;
+              return <line key={i} x1={x} y1={t + 2} x2={x} y2={-t - 2} stroke={WOOD_LINE} strokeWidth={0.6} />;
+            })}
+          </>
+        );
+      }
+      case 'wardrobe':
+      case 'dresser':
+      case 'sideboard':
+      case 'console':
+        return (
+          <>
+            {body(item.kind === 'wardrobe' ? FILL : WOOD, item.kind === 'wardrobe' ? STROKE : WOOD_LINE)}
+            <line x1={0} y1={-t - 3.5} x2={0} y2={-t} {...line} />
+            {item.kind === 'wardrobe' && <line x1={l} y1={-t - 3} x2={-l} y2={-t - 3} {...line} strokeWidth={0.5} />}
+          </>
+        );
+      case 'toilet':
+        return (
+          <>
+            <rect x={l} y={t} width={w} height={d * 0.27} rx={2} fill={FILL} stroke={STROKE} strokeWidth={0.9} />
+            <ellipse cx={0} cy={d * 0.13} rx={w * 0.45} ry={d * 0.36} fill={FILL} stroke={STROKE} strokeWidth={0.9} />
+          </>
+        );
+      case 'vanity': {
+        const sinks = item.width > 1.3 ? 2 : 1;
+        return (
+          <>
+            {body()}
+            {Array.from({ length: sinks }, (_, i) => (
+              <ellipse key={i} cx={l + (w * (i + 0.5)) / sinks} cy={d * 0.06} rx={0.19 * scale} ry={0.14 * scale} {...line} fill={SOFT} />
+            ))}
+            <line x1={l + 3} y1={t + 1.5} x2={-l - 3} y2={t + 1.5} stroke="#8FB4CC" strokeWidth={2} />
+          </>
+        );
+      }
+      case 'shower':
+        return (
+          <>
+            {body('rgba(191,224,240,0.35)', '#7FA9C2', 0)}
+            <path d={`M${l} ${t} L${-l} ${-t} M${-l} ${t} L${l} ${-t}`} stroke="#9DB9C9" strokeWidth={0.7} />
+            <circle r={3} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.8} />
+          </>
+        );
+      case 'sauna-bench':
+        return (
+          <>
+            <rect x={l} y={t} width={w} height={d * 0.52} fill="#E2CCB0" stroke="#9A7D56" strokeWidth={0.9} />
+            <rect x={l} y={t + d * 0.54} width={w} height={d * 0.42} fill="#EBDBC4" stroke="#9A7D56" strokeWidth={0.8} />
+            {[0.13, 0.26, 0.39, 0.67, 0.81].map((k) => (
+              <line key={k} x1={l} y1={t + d * k} x2={-l} y2={t + d * k} stroke="#9A7D56" strokeWidth={0.45} />
+            ))}
+          </>
+        );
+      case 'sauna-heater':
+        return (
+          <>
+            {body('#5E636B', '#36393F')}
+            {[-0.22, 0.02, 0.24].map((x, i) => (
+              <circle key={x} cx={w * x} cy={d * (i === 1 ? -0.14 : 0.12)} r={3} fill="#9AA0A8" />
+            ))}
+          </>
+        );
+      case 'plant':
+      case 'tree':
+        return (
+          <>
+            {Array.from({ length: 7 }, (_, i) => (
+              <ellipse key={i} cx={0} cy={-w * 0.3} rx={w * 0.14} ry={w * 0.27} transform={`rotate(${(i * 360) / 7})`} fill={GREEN} stroke={GREEN_LINE} strokeWidth={0.6} />
+            ))}
+            <circle r={w * 0.13} fill={GREEN_LINE} />
+          </>
+        );
+      case 'planter':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            {Array.from({ length: Math.max(2, Math.round(item.width / 0.28)) }, (_, i, n = Math.max(2, Math.round(item.width / 0.28))) => (
+              <circle key={i} cx={l + (w * (i + 0.5)) / n} cy={0} r={d * 0.33} fill={GREEN} stroke={GREEN_LINE} strokeWidth={0.6} />
+            ))}
+          </>
+        );
+      case 'lounger':
+        return (
+          <>
+            {body(FILL, STROKE, 3)}
+            <rect x={l + 3} y={t + 3} width={w - 6} height={d * 0.32} rx={2} fill={SOFT} stroke={STROKE} strokeWidth={0.7} />
+          </>
+        );
+      case 'grill':
+        return (
+          <>
+            {body('#D9DCE0')}
+            <rect x={-w * 0.26} y={t + 3} width={w * 0.52} height={d - 6} rx={3} fill="#4A5058" />
+            {[-0.1, 0, 0.1].map((x) => (
+              <line key={x} x1={w * x} y1={t + 6} x2={w * x} y2={-t - 6} stroke="#B9BEC5" strokeWidth={0.7} />
+            ))}
+          </>
+        );
+      case 'coat-rack':
+        return (
+          <>
+            <line x1={l} y1={t + 1} x2={-l} y2={t + 1} stroke={WOOD_LINE} strokeWidth={2} />
+            {[-0.3, 0, 0.3].map((x) => (
+              <ellipse key={x} cx={w * x} cy={0} rx={w * 0.13} ry={d * 0.35} {...line} fill={SOFT} />
+            ))}
+          </>
+        );
+      case 'towel-rail':
+        return <rect x={l} y={t} width={w} height={d * 0.6} rx={1} fill={SOFT} stroke={STROKE} strokeWidth={0.8} />;
+      case 'washer':
+      case 'dryer':
+        return (
+          <>
+            {body()}
+            <circle r={w * 0.34} {...line} />
+          </>
+        );
+      case 'basket':
+        return body(WOOD, WOOD_LINE, 4);
+      case 'nightstand':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            <circle r={d * 0.24} fill="#F2D9A0" stroke={WOOD_LINE} strokeWidth={0.6} />
+          </>
+        );
+      case 'coffee-table':
+      case 'bench':
+        return body(WOOD, WOOD_LINE, 3);
+      default:
+        return body();
+    }
+  };
+
+  return (
+    <g transform={`translate(${item.x * scale} ${item.y * scale})`}>
+      <title>{FURNISHINGS[item.kind].label}</title>
+      <g transform={`rotate(${turn})`}>{draw()}</g>
+      {letter && (
+        <text
+          y={2.6}
+          textAnchor="middle"
+          fontSize={letter.length > 2 ? 6.5 : 8}
+          fontWeight={600}
+          fill="#424750"
+          fontFamily="DM Sans, sans-serif"
+        >
+          {letter}
+        </text>
+      )}
+    </g>
+  );
+};

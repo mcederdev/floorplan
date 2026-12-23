@@ -52,6 +52,8 @@ import {
   SIDE_NORMAL,
   snap,
 } from '../utils/geometry';
+import { getFurnishings } from '../utils/furnishings';
+import { FurnishingSymbol } from './FurnishingSymbol';
 
 export interface FloorPlan2DHandle {
   getSvgMarkup: () => string | null;
@@ -104,7 +106,7 @@ interface LabelSpot {
 
 const SCALE = 44; // px per meter in SVG logical space
 
-function renderFurniture(room: Room, sx: number, sy: number, sw: number, sd: number) {
+function renderStandardFurniture(room: Room, sx: number, sy: number, sw: number, sd: number) {
   const stroke = '#7A818C';
   const fill = 'rgba(255,255,255,0.78)';
   const softFill = 'rgba(130, 140, 155, 0.14)';
@@ -1246,9 +1248,16 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       </g>
                     );
                   })()}
+                  {showFurniture && (
+                    <g pointerEvents="none">
+                      {getFurnishings(t).map((item, k) => (
+                        <FurnishingSymbol key={k} item={item} scale={SCALE} />
+                      ))}
+                    </g>
+                  )}
                   <text
                     x={(t.x + (t.hasJacuzzi ? t.width * 0.73 : t.width / 2)) * SCALE}
-                    y={(t.y + t.depth / 2) * SCALE + 4}
+                    y={(t.y + t.depth * (t.hasJacuzzi && t.furniture ? 0.86 : 0.5)) * SCALE + 4}
                     textAnchor="middle"
                     fontSize={10.5}
                     fontWeight={500}
@@ -1310,6 +1319,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                           fill="#2B2E33"
                           rx={1}
                         />
+{!(showFurniture && t.furniture) && (
                         <text
                           x={(t.x + t.width * (t.hasJacuzzi ? 0.73 : 0.5)) * SCALE}
                           y={textY}
@@ -1321,6 +1331,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         >
                           Utstickande balkong · {overhang.toFixed(1).replace('.', ',')} m
                         </text>
+)}
                       </g>
                     );
                   })()}
@@ -1489,8 +1500,15 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     stroke={isSelected ? '#274C77' : 'none'}
                     strokeWidth={isSelected ? 2 : 0}
                   />
-                  {showFurniture && !(room.type === 'living' && getRoomMediaWalls(project, room).length > 0) && (
-                    <g data-obstacle>{renderFurniture(room, sx, sy, sw, sd)}</g>
+                  {showFurniture && (
+                    <g data-obstacle>
+                      {room.furniture
+                        ? getFurnishings(room).map((item, i) => (
+                            <FurnishingSymbol key={i} item={item} scale={SCALE} />
+                          ))
+                        : !(room.type === 'living' && getRoomMediaWalls(project, room).length > 0) &&
+                          renderStandardFurniture(room, sx, sy, sw, sd)}
+                    </g>
                   )}
                   {isSelected && (
                     <rect

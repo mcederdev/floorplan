@@ -36,6 +36,78 @@ export interface Opening {
   width: number;
 }
 
+export type FurnishingKind =
+  | 'worktop'
+  | 'cabinet'
+  | 'sink'
+  | 'hob'
+  | 'dishwasher'
+  | 'wine-fridge'
+  | 'fridge'
+  | 'freezer'
+  | 'oven-tower'
+  | 'wall-cabinet'
+  | 'barstool'
+  | 'dining-table'
+  | 'sofa'
+  | 'armchair'
+  | 'coffee-table'
+  | 'side-table'
+  | 'pouf'
+  | 'bench'
+  | 'sideboard'
+  | 'console'
+  | 'bookcase'
+  | 'desk'
+  | 'desk-chair'
+  | 'bed'
+  | 'nightstand'
+  | 'wardrobe'
+  | 'open-wardrobe'
+  | 'dresser'
+  | 'toilet'
+  | 'vanity'
+  | 'shower'
+  | 'towel-rail'
+  | 'sauna-bench'
+  | 'sauna-heater'
+  | 'bucket'
+  | 'washer'
+  | 'dryer'
+  | 'heat-pump'
+  | 'basket'
+  | 'rug'
+  | 'round-rug'
+  | 'plant'
+  | 'tree'
+  | 'floor-lamp'
+  | 'pendant'
+  | 'picture'
+  | 'mirror'
+  | 'coat-rack'
+  | 'curtain'
+  | 'blind'
+  | 'outdoor-sofa'
+  | 'outdoor-chair'
+  | 'lounger'
+  | 'grill'
+  | 'planter';
+
+/** A piece of furniture or decoration in a room or on a terrace */
+export interface Furnishing {
+  kind: FurnishingKind;
+  /** Centre in meters from the north-west corner of the room */
+  x: number;
+  y: number;
+  /** Direction the front faces: the foot of a bed, the seat of a sofa, the doors of a cabinet */
+  facing: WallSide;
+  /** Size along the front and from back to front; the standard size of the kind when left out */
+  width?: number;
+  depth?: number;
+  /** Textile or picture colour as #rrggbb */
+  color?: string;
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -55,6 +127,8 @@ export interface Room {
   openPlanSides?: WallSide[];
   /** Interior sides rendered as a floor-to-ceiling framed glass partition (e.g. sauna -> bathroom) */
   glassWallSides?: WallSide[];
+  /** Replaces the standard furniture that the room type gets */
+  furniture?: Furnishing[];
 }
 
 export interface FloorVoid {
@@ -152,6 +226,7 @@ export interface Terrace {
   depth: number;
   hasPergola?: boolean;
   hasJacuzzi?: boolean;
+  furniture?: Furnishing[];
 }
 
 export interface HouseProject {
