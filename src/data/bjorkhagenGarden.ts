@@ -3,7 +3,7 @@ import { SIDE, type Entry } from './bjorkhagenFurniture';
 
 /** Garden of Villa Björkhagen, in the coordinates of the whole house (north is negative y) */
 
-const PLOT = { x: -12.8, y: -15, width: 39.3, depth: 40 };
+const PLOT = { x: -12.8, y: -15, width: 39.3, depth: 42 };
 
 const ENTRIES: Entry[] = [
   // Sun deck round the pool
@@ -50,17 +50,24 @@ const ENTRIES: Entry[] = [
   ['birch', 24.3, 9.6, 's', 3.8],
   ['birch', 23.6, 13.4, 's', 3.2],
   ['cherry', 13.6, 20.2, 's', 3.4],
-  ['maple', 1.4, 21.9, 's', 2.1],
+  ['maple', 1.4, 23.4, 's', 2.1],
   // Hedges round the plot, open towards the drive in the south
   ['hedge', 6.85, -14.4, 's', 37.9],
-  ['hedge', -12.2, 4.7, 'e', 37.4],
-  ['hedge', 25.9, 4.7, 'w', 37.4],
-  ['hedge', -10.3, 24.0, 'n', 3.8],
-  ['hedge', 0.7, 24.0, 'n', 5.4],
-  ['hedge', 16.4, 24.0, 'n', 18.8],
-  // Two cars, nose in towards the storeroom
-  ['car', -6.7, 17.3, 'n', undefined, undefined, '#DADDDF'],
-  ['car', -3.75, 17.45, 'n', undefined, undefined, '#3F5266'],
+  ['hedge', -12.2, 5.7, 'e', 39.4],
+  ['hedge', 25.9, 5.7, 'w', 39.4],
+  ['hedge', -10.3, 26.0, 'n', 3.8],
+  ['hedge', 0.7, 26.0, 'n', 5.4],
+  ['hedge', 16.4, 26.0, 'n', 18.8],
+  // Workshop: bench under the window, tools on the wall, timber by the carport
+  ['workbench', -5.2, 11.95, 's', 2.8, 0.72],
+  ['tool-wall', -7.95, 13.6, 'e', 2.4],
+  ['workbench', -7.66, 13.6, 'e', 2.2, 0.62],
+  ['table-saw', -5.1, 13.95, 's', 1.4, 0.9],
+  ['timber-rack', -6.1, 15.93, 'n', 3.4, 0.5],
+  ['dust-extractor', -2.85, 11.98, 's'],
+  // Two cars, nose in towards the workshop
+  ['car', -6.7, 19.2, 'n', undefined, undefined, '#DADDDF'],
+  ['car', -3.75, 19.35, 'n', undefined, undefined, '#3F5266'],
   // Light along the paths and between the plants
   ['garden-light', 6.05, -3.9, 's'],
   ['garden-light', 20.7, -3.4, 's'],
@@ -69,8 +76,8 @@ const ENTRIES: Entry[] = [
   ['garden-light', 21.0, 14.2, 's'],
   ['garden-light', 3.4, 17.7, 's'],
   ['garden-light', 6.4, 19.2, 's'],
-  ['garden-light', 3.4, 22.4, 's'],
-  ['garden-light', -1.8, 22.6, 's'],
+  ['garden-light', 3.4, 24.4, 's'],
+  ['garden-light', -1.8, 24.6, 's'],
   ['garden-light', 4.0, -5.2, 's'],
   ['boulder', 19.8, -4.0, 's', 0.8],
   ['boulder', 5.2, -0.2, 's', 0.7],
@@ -83,18 +90,18 @@ export const BJORKHAGEN_GARDEN: Garden = {
   areas: [
     { id: 'tr-soldack', kind: 'deck', label: 'Soldäck', x: 6.4, y: -4.5, width: 12.6, depth: 8 },
     { id: 'tr-pool', kind: 'pool', label: 'Pool', x: 8.0, y: -3.0, width: 9.4, depth: 3.6 },
-    { id: 'tr-eldplats', kind: 'gravel', label: 'Eldplats', x: -1.0, y: -5.6, width: 5.2, depth: 5.2 },
-    { id: 'tr-infart', kind: 'paving', label: 'Infart', x: -8.2, y: 20.0, width: 6.0, depth: 5.0 },
+    { id: 'tr-eldplats', kind: 'gravel', label: 'Eldplats', x: -1.5, y: -5.6, width: 5.7, depth: 5.2 },
+    { id: 'tr-infart', kind: 'paving', label: 'Infart', x: -8.2, y: 22.0, width: 6.0, depth: 5.0 },
     { id: 'tr-gang-carport', kind: 'paving', x: -2.2, y: 18.3, width: 5.9, depth: 1.4 },
-    { id: 'tr-gang-entre', kind: 'paving', x: 3.75, y: 17.0, width: 2.3, depth: 8.0 },
-    { id: 'tr-carport', kind: 'carport', label: 'Carport', x: -8.2, y: 11.9, width: 6.0, depth: 8.1, facing: 'south', screen: 'west', storage: 2.5 },
+    { id: 'tr-gang-entre', kind: 'paving', x: 3.75, y: 17.0, width: 2.3, depth: 10.0 },
+    { id: 'tr-carport', kind: 'carport', label: 'Carport', x: -8.2, y: 11.4, width: 6.0, depth: 10.6, facing: 'south', screen: 'west', storage: 5.0, storageLabel: 'Verkstad' },
     { id: 'tr-rabatt-pool', kind: 'bed', planting: 'grasses', x: 8.5, y: -5.7, width: 8.4, depth: 1.15 },
     { id: 'tr-rabatt-ost', kind: 'bed', planting: 'flowers', x: 19.1, y: -4.5, width: 1.4, depth: 12.1 },
     { id: 'tr-rabatt-vast', kind: 'bed', planting: 'shrubs', x: 4.4, y: -1.4, width: 1.9, depth: 3.7 },
     { id: 'tr-rabatt-ostfasad', kind: 'bed', planting: 'grasses', x: 19.2, y: 8.0, width: 0.9, depth: 8.0 },
     { id: 'tr-rabatt-soder', kind: 'bed', planting: 'lavender', x: 6.8, y: 16.4, width: 12.2, depth: 1.0 },
     { id: 'tr-rabatt-entre', kind: 'bed', planting: 'flowers', x: 0.2, y: 14.6, width: 2.9, depth: 1.0 },
-    { id: 'tr-rabatt-vastfasad', kind: 'bed', planting: 'shrubs', x: -1.15, y: 3.8, width: 1.0, depth: 10.4 },
+    { id: 'tr-rabatt-vastfasad', kind: 'bed', planting: 'shrubs', x: -1.15, y: 5.8, width: 1.0, depth: 8.4 },
   ],
   furniture: ENTRIES.map(([kind, x, y, facing, width, depth, color]) => ({
     kind,

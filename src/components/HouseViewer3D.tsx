@@ -78,9 +78,11 @@ import {
 } from '../utils/furniture3d';
 import { getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
 import { buildFurnishings } from '../utils/furnishings3d';
-import { getDeckHeight } from '../utils/garden';
+import { getCarportParts, getDeckHeight } from '../utils/garden';
 import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
+import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
+import { buildTerraceStairs } from '../utils/terraceStairs3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
@@ -1974,11 +1976,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             }
           }
 
+          const stairs = storyFilter === 'all' && getTerraceStairs(project, t);
+          if (stairs) houseGroup.add(buildTerraceStairs(stairs));
+
           if (t.hasJacuzzi) {
-            const jSize = Math.min(2.15, t.depth - 0.8);
+            const { size: jSize, x: jWest, y: jNorth, step: jStep } = getJacuzzi(project, t);
             const jBaseY = deckBaseY + deckH;
-            const jx = t.x + 0.45 + jSize / 2;
-            const jz = t.y + t.depth / 2;
+            const jx = jWest + jSize / 2;
+            const jz = jNorth + jSize / 2;
             const jH = 0.86;
 
             // Cedar-clad outer spa cabinet
@@ -1989,7 +1994,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             cabinet.position.set(jx, jBaseY + jH / 2, jz);
             cabinet.castShadow = true;
             cabinet.receiveShadow = true;
-            balcony.add(cabinet);
+            houseGroup.add(cabinet);
 
             // Clean white sculpted acrylic lip
             const shell = new THREE.Mesh(
@@ -1997,7 +2002,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               porcelainMat
             );
             shell.position.set(jx, jBaseY + jH + 0.03, jz);
-            balcony.add(shell);
+            houseGroup.add(shell);
 
             // Warm glowing turquoise spa water surface
             const waterMat = new THREE.MeshPhysicalMaterial({
@@ -2014,16 +2019,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               waterMat
             );
             water.position.set(jx, jBaseY + jH + 0.06, jz);
-            balcony.add(water);
+            houseGroup.add(water);
 
             // Wide wooden entry step facing bathroom sliding door
             const step = new THREE.Mesh(
               new THREE.BoxGeometry(0.38, 0.36, 1.1),
               woodFurnMat
             );
-            step.position.set(jx + jSize / 2 + 0.2, jBaseY + 0.18, jz);
+            step.position.set(jx + jStep * (jSize / 2 + 0.2), jBaseY + 0.18, jz);
             step.castShadow = true;
-            balcony.add(step);
+            houseGroup.add(step);
 
             // Two simple lounge chairs on the open deck when it has no furniture of its own
             if (!t.furniture) {
@@ -3199,6 +3204,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const pool = project.garden?.areas.find((a) => a.kind === 'pool');
     const carport = project.garden?.areas.find((a) => a.kind === 'carport');
 
+    const workshop = Boolean(carport?.storage && carport.storageLabel);
+
     function goToCamera(preset: CameraPreset) {
       const { cx, cz, size } = boundsCenterRef.current;
       const camera = cameraRef.current;
@@ -3236,6 +3243,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           (out > 0 ? c.y + c.depth : c.y) + out * away
         );
         _camTargetLook.set(c.x + c.width / 2 + house * 0.2, 1.3, c.y + c.depth / 2);
+      } else if (preset === 'workshop' && carport) {
+        const { storage: r } = getCarportParts(carport);
+        const house = carport.screen === 'east' ? -1 : 1;
+        const out = carport.facing === 'north' ? -1 : 1;
+        fov = camera.aspect < 1 ? 78 : 66;
+        if (storyFilter === 2) setStoryFilter('all');
+        // From the corner by the door, towards the window and the tools
+        _camTargetPos.set(r.x + r.width / 2 + house * (r.width / 2 - 0.45), 1.75, r.y + r.depth / 2 + out * (r.depth / 2 - 0.5));
+        _camTargetLook.set(r.x + r.width / 2 - house * 1.6, 1.15, r.y + r.depth / 2 - out * 1.0);
       } else if (preset === 'plot' && project.garden) {
         const g = project.garden;
         const far = fitDistance(Math.max(g.width, g.depth) * 0.72, camera.aspect);
@@ -3330,6 +3346,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const tour: { text: string; run: () => void }[] = [
       { text: `${project.name} från söder`, run: () => goToCamera('overview') },
       ...(carport ? [{ text: 'Infarten och carporten', run: () => goToCamera('carport') }] : []),
+      ...(workshop ? [{ text: 'Verkstaden', run: () => goToCamera('workshop') }] : []),
       { text: 'Entrén', run: () => goToCamera('entrance') },
       ...(livingRoom ? [{ text: 'Vardagsrummet', run: () => goToCamera('living') }] : []),
       ...(mediaWall ? [{ text: 'Tv-väggen med surroundljud', run: () => goToCamera('media') }] : []),
@@ -3700,6 +3717,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                       ...(pool ? [['pool', 'Poolen']] : []),
                       ...(project.garden ? [['plot', 'Trädgården']] : []),
                       ...(carport ? [['carport', 'Carport']] : []),
+                      ...(workshop ? [['workshop', 'Verkstaden']] : []),
                       ['top', 'Ovanifrån'],
                       ...(glassWall ? [['glass', 'Glasväggen']] : []),
                       ...(livingRoom ? [['living', 'Vardagsrum inne']] : []),

@@ -33,6 +33,7 @@ import {
   getStairwellWalls,
 } from '../utils/geometry';
 import { getDeckHeight } from '../utils/garden';
+import { getJacuzzi, getStairPosts, getTerraceStairs } from '../utils/terraceStairs';
 
 interface ElevationViewProps {
   project: HouseProject;
@@ -81,7 +82,8 @@ function buildFacade(project: HouseProject, side: WallSide) {
         },
       ]
     : [];
-  const all = getBounds([...f1, ...shell], [...project.terraces, ...canopy]);
+  const stairs = project.terraces.flatMap((t) => getTerraceStairs(project, t) ?? []);
+  const all = getBounds([...f1, ...shell], [...project.terraces, ...canopy, ...stairs]);
   const house = getBounds([...f1, ...shell]);
   const facade = FACADE_META[project.facadeMaterial];
   const cladding = `url(#cladding-${side})`;
@@ -421,6 +423,48 @@ function buildFacade(project: HouseProject, side: WallSide) {
     });
   }
 
+  // --- Outdoor stairs up to a balcony -------------------------------------
+  for (const [k, s] of stairs.entries()) {
+    const near = horizontal
+      ? nearness(side === 'south' ? s.y + s.depth : s.y)
+      : nearness(side === 'east' ? s.x + s.width : s.x);
+    const steel = { fill: trim, stroke: line, strokeWidth: 0.5 };
+    const wood = { fill: '#C9AE88', stroke: '#7D6645', strokeWidth: 0.5 };
+    const start = s.down > 0 ? s.flight.y : s.flight.y + s.flight.depth;
+    const end = start + s.down * s.flight.depth;
+    const land = s.landing;
+    parts.push({
+      near: near + 0.05,
+      el: (
+        <g key={`trappa-${k}`}>
+          {horizontal ? (
+            <>
+              {[s.x, s.x + s.width - 0.07].map((x, i) => rect(`s${i}`, x, x + 0.07, 0, s.top + 1.03, steel))}
+              {Array.from({ length: s.risers - 1 }, (_, i) =>
+                rect(`t${i}`, s.x + 0.05, s.x + s.width - 0.05, s.top - (i + 1) * s.rise - 0.05, s.top - (i + 1) * s.rise, wood)
+              )}
+              {rect('r', s.x, s.x + s.width, s.top + 0.98, s.top + 1.03, steel)}
+              {rect('l', s.x, s.x + s.width, s.top - 0.2, s.top, steel)}
+            </>
+          ) : (
+            <>
+              {getStairPosts(s).map((p, i) => rect(`p${i}`, p.y - 0.045, p.y + 0.045, 0, p.height, steel))}
+              {rect('l', land.y, land.y + land.depth, s.top - 0.2, s.top, steel)}
+              {rect('r', land.y, land.y + land.depth, s.top + 0.98, s.top + 1.03, steel)}
+              <path d={`M${at(start)} ${Y(s.top)}L${at(end)} ${Y(s.rise)}V${Y(0)}H${at(end - s.down * 0.35)}L${at(start)} ${Y(s.top - 0.3)}Z`} {...steel} />
+              <path d={`M${at(start)} ${Y(s.top + 1)}L${at(end)} ${Y(s.rise + 1)}`} stroke={trim} strokeWidth={0.05 * S} fill="none" />
+              {Array.from({ length: 13 }, (_, i) => {
+                const y = start + (end - start) * (i / 12);
+                const foot = s.top + (s.rise - s.top) * (i / 12);
+                return <line key={i} x1={at(y)} x2={at(y)} y1={Y(foot)} y2={Y(foot + 1)} stroke={trim} strokeWidth={0.02 * S} />;
+              })}
+            </>
+          )}
+        </g>
+      ),
+    });
+  }
+
   // --- Terraces, balconies and pergola ------------------------------------
   for (const t of project.terraces) {
     const v0 = horizontal ? t.x : t.y;
@@ -435,6 +479,7 @@ function buildFacade(project: HouseProject, side: WallSide) {
         (r) => r.x < t.x + t.width - 0.1 && r.x + r.width > t.x + 0.1 && r.y + r.depth > t.y + 0.1 && r.y < t.y + t.depth
       );
       const south = isTerraceSouth(project, t);
+      const tub = t.hasJacuzzi && getJacuzzi(project, t);
       const projects =
         under.length > 0 &&
         (south
@@ -448,10 +493,8 @@ function buildFacade(project: HouseProject, side: WallSide) {
               (horizontal ? [v0 + 0.12, v1 - 0.12] : [south ? v1 - 0.12 : v0 + 0.12]).map((c, k) => (
                 <g key={k}>{rect('c', c - 0.06, c + 0.06, 0, deck, { fill: trim, stroke: line, strokeWidth: 0.6 })}</g>
               ))}
-            {t.hasJacuzzi &&
-              (horizontal
-                ? rect('j', t.x + 0.45, t.x + 0.45 + Math.min(2.15, t.depth - 0.8), deck + 0.18, deck + 1.0, { fill: '#A9825A' })
-                : rect('j', (v0 + v1) / 2 - 1.05, (v0 + v1) / 2 + 1.05, deck + 0.18, deck + 1.0, { fill: '#A9825A' }))}
+            {tub &&
+              rect('j', horizontal ? tub.x : tub.y, (horizontal ? tub.x : tub.y) + tub.size, deck + 0.18, deck + 1.0, { fill: '#A9825A' })}
             {rect('d', v0, v1, deck - 0.1, deck + 0.18, { fill: trim, stroke: line, strokeWidth: 0.8 })}
           </g>
         ),

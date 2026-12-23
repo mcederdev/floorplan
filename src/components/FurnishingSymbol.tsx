@@ -357,6 +357,34 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
         return <circle r={2.4} fill="#F2C65F" stroke="#A9812C" strokeWidth={0.7} />;
       case 'boulder':
         return <ellipse rx={w / 2} ry={d * 0.42} fill="#C2C0B9" stroke="#8C8A83" strokeWidth={0.8} />;
+      case 'workbench':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            <rect x={l + w * 0.1} y={d / 2} width={w * 0.09} height={3} fill={STROKE} />
+          </>
+        );
+      case 'tool-wall':
+        return <rect x={l} y={t} width={w} height={d} fill={WOOD_LINE} />;
+      case 'table-saw':
+        return (
+          <>
+            {body('#E3E6E8')}
+            <line x1={0} y1={-d * 0.3} x2={0} y2={d * 0.3} stroke="#B23A2E" strokeWidth={1.4} />
+            <line x1={w * 0.24} y1={t} x2={w * 0.24} y2={d / 2} {...line} />
+          </>
+        );
+      case 'timber-rack':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            {[-0.25, 0, 0.25].map((k) => (
+              <line key={k} x1={l} y1={d * k} x2={w / 2} y2={d * k} stroke={WOOD_LINE} strokeWidth={0.6} />
+            ))}
+          </>
+        );
+      case 'dust-extractor':
+        return <circle r={w * 0.4} fill="#D5E0D6" stroke={STROKE} strokeWidth={0.9} />;
       case 'car':
         return (
           <>

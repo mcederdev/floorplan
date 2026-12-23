@@ -253,7 +253,7 @@ const TERRACES: Record<string, Entry[]> = {
     ['lounger', 4.55, 3.6, 'n', 0.66, 1.7],
     ['side-table', 5.1, 3.1, 'n', 0.36],
     ['lounger', 5.65, 3.6, 'n', 0.66, 1.7],
-    ['planter', 1.5, 5.3, 'n', 1.2, 0.36],
+    ['planter', 6.12, 5.0, 'w', 0.9, 0.36],
   ],
 };
 

@@ -12,7 +12,7 @@ const BJORKHAGEN = furnishBjorkhagen({
   name: 'Villa Björkhagen',
   style: 'Liggande L-villa i 2 plan',
   description:
-    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, pool och utekök i söderläge, carport med förråd, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, pool och utekök i söderläge, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
   roofType: 'gable',
   roofPitchDeg: 22,
   ceilingHeight: 2.7,
@@ -437,6 +437,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 3.2,
       hasPergola: false,
       hasJacuzzi: true,
+      // Trappa ner till eldplatsen, förbi husets hörn så att den inte skymmer något fönster
+      stairs: { x: -1.2, y: -2.86, width: 1.2, depth: 6.06, side: 'west', down: 'north' },
     },
   ],
   garden: BJORKHAGEN_GARDEN,
