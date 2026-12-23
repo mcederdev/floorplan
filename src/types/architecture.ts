@@ -143,7 +143,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'gallery';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {

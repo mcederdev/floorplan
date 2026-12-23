@@ -3,6 +3,8 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import type { HouseProject } from './src/types/architecture.ts';
+import { sanitizeArchitectProject } from './src/utils/architectProject.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +81,21 @@ const architectJsonSchema = {
                 type: 'string',
                 enum: ['oak', 'tile', 'concrete', 'pine', 'stone'],
               },
+              openSides: {
+                type: 'array',
+                items: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+                description: 'Sidor med glasräcke i stället för vägg',
+              },
+              openPlanSides: {
+                type: 'array',
+                items: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+                description: 'Sidor helt utan vägg (öppen planlösning)',
+              },
+              glassWallSides: {
+                type: 'array',
+                items: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+                description: 'Sidor med glasvägg',
+              },
               openings: {
                 type: 'array',
                 items: {
@@ -122,9 +139,66 @@ const architectJsonSchema = {
               y: { type: 'number' },
               width: { type: 'number' },
               depth: { type: 'number' },
+              floor: { type: 'integer', enum: [1, 2] },
               hasPergola: { type: 'boolean' },
+              hasJacuzzi: { type: 'boolean' },
             },
             required: ['id', 'label', 'x', 'y', 'width', 'depth', 'hasPergola'],
+          },
+        },
+        voids: {
+          type: 'array',
+          description: 'Öppningar ner till plan 1 (dubbel takhöjd). Utelämna för att behålla nuvarande.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              label: { type: 'string' },
+              x: { type: 'number' },
+              y: { type: 'number' },
+              width: { type: 'number' },
+              depth: { type: 'number' },
+              openToRidge: { type: 'boolean' },
+            },
+            required: ['id', 'x', 'y', 'width', 'depth'],
+          },
+        },
+        staircases: {
+          type: 'array',
+          description: 'Trappor. Utelämna för att behålla nuvarande.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              x: { type: 'number' },
+              y: { type: 'number' },
+              width: { type: 'number' },
+              depth: { type: 'number' },
+              shape: { type: 'string', enum: ['straight', 'u-turn'] },
+              startSide: { type: 'string', enum: ['north', 'south', 'east', 'west'] },
+            },
+            required: ['id', 'x', 'y', 'width', 'depth'],
+          },
+        },
+        fireplaces: {
+          type: 'array',
+          description: 'Hörnkaminer, normalt 0.9 x 0.9 m tätt mot ett rumshörn. Utelämna för att behålla nuvarande.',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              label: { type: 'string' },
+              x: { type: 'number' },
+              y: { type: 'number' },
+              width: { type: 'number' },
+              depth: { type: 'number' },
+              floor: { type: 'integer', enum: [1, 2] },
+              corner: {
+                type: 'string',
+                enum: ['north-east', 'north-west', 'south-east', 'south-west'],
+              },
+            },
+            required: ['id', 'x', 'y', 'width', 'depth', 'corner'],
           },
         },
       },
@@ -169,136 +243,16 @@ REGLER FÖR PLANLÖSNING (MYCKET VIKTIGT):
 5. Placera gärna sociala ytor (kök, vardagsrum) och altaner mot söder/väster för svensk dagsljuskvalitet.
 6. Lägg till fönster (window), skjutdörrar (sliding-door mot altan), ytterdörr (front-door vid entré) och innerdörrar (door) på vettiga väggar. Se till att offset + width alltid ryms inom vägglängden (width för north/south, depth för east/west).
 7. Om användaren ber om ändringar på det befintliga huset, utgå från den bifogade ritningen och gör en genomtänkt uppdatering. Om användaren bara ställer en allmän fråga (t.ex. om bygglov eller material) kan shouldUpdatePlan vara false.
-8. Svara alltid på naturlig, tydlig och inspirerande svenska. Undvik överdriven jargong och förklara kort hur solen, flödet mellan rummen och funktionerna fungerar.`;
-
-function sanitizeProject(raw: any, fallbackId: string) {
-  if (!raw || !Array.isArray(raw.rooms) || raw.rooms.length === 0) return null;
-  const validRoomTypes = new Set([
-    'living',
-    'kitchen',
-    'dining',
-    'bedroom',
-    'master',
-    'bathroom',
-    'wc',
-    'hallway',
-    'laundry',
-    'office',
-    'storage',
-    'sauna',
-    'garage',
-  ]);
-  const validFinishes = new Set(['oak', 'tile', 'concrete', 'pine', 'stone']);
-  const validSides = new Set(['north', 'south', 'east', 'west']);
-  const validOpeningTypes = new Set(['window', 'door', 'sliding-door', 'front-door', 'arch']);
-  const validRoofs = new Set(['gable', 'shed', 'flat', 'hip']);
-  const validFacades = new Set(['black-timber', 'falu-red', 'plaster', 'natural-wood']);
-
-  const roundQ = (n: any, fallback: number) => {
-    const v = Number(n);
-    if (!Number.isFinite(v)) return fallback;
-    return Math.round(v * 4) / 4;
-  };
-
-  const rooms = raw.rooms.slice(0, 28).map((r: any, idx: number) => {
-    const width = Math.max(1.2, Math.min(20, roundQ(r.width, 4)));
-    const depth = Math.max(1.2, Math.min(20, roundQ(r.depth, 4)));
-    const openings = Array.isArray(r.openings)
-      ? r.openings.slice(0, 8).map((o: any, oi: number) => {
-          const side = validSides.has(o.side) ? o.side : 'south';
-          const wallLen = side === 'north' || side === 'south' ? width : depth;
-          const opWidth = Math.max(
-            0.5,
-            Math.min(wallLen - 0.3, Number(o.width) || 1.2)
-          );
-          const offset = Math.max(
-            0.15,
-            Math.min(wallLen - opWidth - 0.15, Number(o.offset) || 0.4)
-          );
-          return {
-            id: typeof o.id === 'string' && o.id ? o.id : `op-${idx}-${oi}`,
-            side,
-            type: validOpeningTypes.has(o.type) ? o.type : 'window',
-            offset: Number(offset.toFixed(2)),
-            width: Number(opWidth.toFixed(2)),
-          };
-        })
-      : [];
-
-    return {
-      id: typeof r.id === 'string' && r.id ? r.id : `room-${idx}`,
-      name: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : `Rum ${idx + 1}`,
-      type: validRoomTypes.has(r.type) ? r.type : 'living',
-      floor: r.floor === 2 ? 2 : 1,
-      x: Math.max(-20, Math.min(40, roundQ(r.x, 0))),
-      y: Math.max(-20, Math.min(40, roundQ(r.y, 0))),
-      width,
-      depth,
-      floorFinish: validFinishes.has(r.floorFinish) ? r.floorFinish : 'oak',
-      openings,
-    };
-  });
-
-  const terraces = Array.isArray(raw.terraces)
-    ? raw.terraces.slice(0, 6).map((t: any, idx: number) => ({
-        id: typeof t.id === 'string' && t.id ? t.id : `terrace-${idx}`,
-        label: typeof t.label === 'string' && t.label ? t.label : 'Altan',
-        x: Math.max(-20, Math.min(40, roundQ(t.x, 0))),
-        y: Math.max(-20, Math.min(40, roundQ(t.y, 0))),
-        width: Math.max(1.5, Math.min(24, roundQ(t.width, 4))),
-        depth: Math.max(1.5, Math.min(12, roundQ(t.depth, 3))),
-        hasPergola: Boolean(t.hasPergola),
-      }))
-    : [];
-
-  const roofType = validRoofs.has(raw.roofType) ? raw.roofType : 'gable';
-  const facadeMaterial = validFacades.has(raw.facadeMaterial)
-    ? raw.facadeMaterial
-    : 'black-timber';
-
-  return {
-    id: fallbackId,
-    name:
-      typeof raw.name === 'string' && raw.name.trim()
-        ? raw.name.trim()
-        : 'Nytt husförslag',
-    style:
-      typeof raw.style === 'string' && raw.style.trim()
-        ? raw.style.trim()
-        : 'Modern skandinavisk villa',
-    description:
-      typeof raw.description === 'string' && raw.description.trim()
-        ? raw.description.trim()
-        : 'Arkitektritat förslag anpassat efter dina önskemål.',
-    roofType,
-    roofPitchDeg:
-      roofType === 'flat'
-        ? 0
-        : Math.max(4, Math.min(42, Number(raw.roofPitchDeg) || 22)),
-    ceilingHeight: Math.max(2.4, Math.min(3.6, Number(raw.ceilingHeight) || 2.7)),
-    facadeMaterial,
-    roofColor:
-      typeof raw.roofColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.roofColor)
-        ? raw.roofColor
-        : '#2B2E33',
-    trimColor:
-      typeof raw.trimColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.trimColor)
-        ? raw.trimColor
-        : facadeMaterial === 'falu-red'
-        ? '#F2EFE9'
-        : '#22252A',
-    rooms,
-    terraces,
-    updatedAt: new Date().toISOString(),
-  };
-}
+8. Behåll id på alla rum som finns kvar, och behåll deras mått och läge exakt om kunden inte ber om något annat.
+9. Ritningen kan ha trappor (staircases), öppningar ner till plan 1 (voids) och hörnkaminer (fireplaces). Flyttar du rummen runt dem måste du flytta dem också. Utelämna en lista för att behålla den som den är, skicka en tom lista bara om kunden vill ta bort allt i den. Inget fönster får hamna bakom en kamin.
+10. Svara alltid på naturlig, tydlig och inspirerande svenska. Undvik överdriven jargong och förklara kort hur solen, flödet mellan rummen och funktionerna fungerar.`;
 
 app.post('/api/architect', async (req, res) => {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return res.status(503).json({
       error:
-        'API-nyckeln för arkitekten saknas i servermiljön. Kontrollera att GEMINI_API_KEY är konfigurerad under Settings > Secrets.',
+        'API-nyckeln för arkitekten saknas i servermiljön. Lägg in GEMINI_API_KEY i serverns miljövariabler.',
     });
   }
 
@@ -358,11 +312,10 @@ app.post('/api/architect', async (req, res) => {
     const parsed = JSON.parse(rawText);
     const updatedProject =
       parsed.shouldUpdatePlan && parsed.project
-        ? sanitizeProject(
+        ? sanitizeArchitectProject(
             parsed.project,
-            typeof currentProject?.id === 'string'
-              ? currentProject.id
-              : `proj-${Date.now()}`
+            Array.isArray(currentProject?.rooms) ? (currentProject as HouseProject) : undefined,
+            typeof currentProject?.id === 'string' ? currentProject.id : `proj-${Date.now()}`
           )
         : undefined;
 
@@ -416,10 +369,6 @@ async function startServer() {
         }
       });
     }
-
-    app.get('/floorplan.zip', (_req, res) => {
-      res.download(path.resolve(__dirname, 'public', 'floorplan.zip'), 'floorplan.zip');
-    });
 
     app.use(vite.middlewares);
   } else {

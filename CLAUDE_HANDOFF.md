@@ -12,7 +12,11 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- LocalStorage cache busting in `src/App.tsx`: currently `ritstudio_projects_v24` / `ritstudio_active_id_v24`. Bump both when editing `PRESET_PROJECTS[0]`.
+- LocalStorage cache busting in `src/App.tsx`: currently `ritstudio_projects_v24` / `ritstudio_active_id_v24`. Bump both when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
+- 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
+- `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
+- In the plan, a drag moves a room only if it is already selected. One drag is one undo step.
 - `OpeningType` includes `'arch'` (`Öppet valv`) split across shared walls via `archCuts` in `HouseViewer3D.tsx`.
 - `Room.glassWallSides?: WallSide[]` renders a floor-to-ceiling frameless glass partition with outward-swinging glass door and vertical aspen handles (`vb2-sauna` <-> `vb2-bath`).
 - Partially shared interior walls auto-clad exposed exterior segments in `HouseViewer3D.tsx`.

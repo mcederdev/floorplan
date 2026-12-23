@@ -50,6 +50,23 @@ export function RoomInspector({
     onUpdate({ openings: room.openings.filter((o) => o.id !== opId) }, true);
   }
 
+  /** Keeps the opening inside its wall whatever is typed */
+  function handleChangeOpening(op: Opening, patch: Partial<Opening>) {
+    const next = { ...op, ...patch };
+    const wallLen = next.side === 'north' || next.side === 'south' ? room.width : room.depth;
+    const width = Math.min(wallLen - 0.3, Math.max(0.5, next.width || 0.5));
+    const offset = Math.min(wallLen - width - 0.1, Math.max(0.15, next.offset || 0.15));
+    const cm = (n: number) => Math.round(n * 100) / 100;
+    onUpdate(
+      {
+        openings: room.openings.map((o) =>
+          o.id === op.id ? { ...next, width: cm(width), offset: cm(offset) } : o
+        ),
+      },
+      true
+    );
+  }
+
   return (
     <div className="no-print border-t border-[#DADDE2] bg-white px-4 py-3">
       <div className="flex items-start justify-between gap-2 mb-3">
@@ -124,7 +141,7 @@ export function RoomInspector({
           <span className="text-[#555B66] block mb-1">Bredd (m)</span>
           <input
             type="number"
-            step={0.25}
+            step={0.1}
             min={1.2}
             max={20}
             value={room.width}
@@ -139,7 +156,7 @@ export function RoomInspector({
           <span className="text-[#555B66] block mb-1">Djup (m)</span>
           <input
             type="number"
-            step={0.25}
+            step={0.1}
             min={1.2}
             max={20}
             value={room.depth}
@@ -195,24 +212,64 @@ export function RoomInspector({
         {room.openings.length === 0 ? (
           <p className="text-[11px] text-[#7A818C]">Inga öppningar inlagda ännu.</p>
         ) : (
-          <div className="space-y-1 max-h-28 overflow-auto">
-            {room.openings.map((op) => (
-              <div
-                key={op.id}
-                className="flex items-center justify-between px-2 py-1 bg-[#F7F8FA] rounded text-[11px]"
-              >
-                <span className="text-[#17191D]">
-                  {OPENING_TYPE_LABELS[op.type]} · {WALL_SIDE_LABELS[op.side]} ({op.width.toFixed(1).replace('.', ',')} m)
-                </span>
-                <button
-                  onClick={() => handleRemoveOpening(op.id)}
-                  className="text-[#7A818C] hover:text-[#9B2C2C] cursor-pointer"
-                  title="Ta bort"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
+          <div className="space-y-1 max-h-52 overflow-auto">
+            {room.openings.map((op) => {
+              const wallLen = op.side === 'north' || op.side === 'south' ? room.width : room.depth;
+              return (
+                <div key={op.id} className="px-2 py-1.5 bg-[#F7F8FA] rounded text-[11px] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#17191D]">{OPENING_TYPE_LABELS[op.type]}</span>
+                    <button
+                      onClick={() => handleRemoveOpening(op.id)}
+                      className="p-1 -m-1 text-[#7A818C] hover:text-[#9B2C2C] cursor-pointer"
+                      title="Ta bort"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <label>
+                      <span className="block text-[#555B66]">Vägg</span>
+                      <select
+                        value={op.side}
+                        onChange={(e) => handleChangeOpening(op, { side: e.target.value as WallSide })}
+                        className="w-full px-1 py-1 bg-white border border-[#DADDE2] rounded text-[#17191D]"
+                      >
+                        {(Object.keys(WALL_SIDE_LABELS) as WallSide[]).map((side) => (
+                          <option key={side} value={side}>
+                            {WALL_SIDE_LABELS[side]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label title={`Avstånd från väggens ${op.side === 'north' || op.side === 'south' ? 'västra' : 'norra'} ände`}>
+                      <span className="block text-[#555B66]">Läge (m)</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        min={0.15}
+                        max={wallLen}
+                        value={op.offset}
+                        onChange={(e) => handleChangeOpening(op, { offset: Number(e.target.value) })}
+                        className="w-full px-1.5 py-1 bg-white border border-[#DADDE2] rounded font-mono-tabular text-[#17191D]"
+                      />
+                    </label>
+                    <label>
+                      <span className="block text-[#555B66]">Bredd (m)</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        min={0.5}
+                        max={wallLen}
+                        value={op.width}
+                        onChange={(e) => handleChangeOpening(op, { width: Number(e.target.value) })}
+                        className="w-full px-1.5 py-1 bg-white border border-[#DADDE2] rounded font-mono-tabular text-[#17191D]"
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
