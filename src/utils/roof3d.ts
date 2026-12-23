@@ -203,6 +203,14 @@ export function buildGableRoof(
         const frieze = new THREE.Mesh(new THREE.BoxGeometry(...size), mats.facade);
         frieze.position.copy(toWorld(wing, (s0 + s1) / 2, eaveY + wallGap / 2, wallB));
         target.add(frieze);
+        const inside = new THREE.Mesh(
+          new THREE.BoxGeometry(size[0] === len ? len : 0.02, wallGap, size[0] === len ? 0.02 : len),
+          mats.lining
+        );
+        inside.position.copy(
+          toWorld(wing, (s0 + s1) / 2, eaveY + wallGap / 2, wallB - side * (WALL_THICK / 2 + 0.005))
+        );
+        target.add(inside);
       }
     }
 

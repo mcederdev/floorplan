@@ -66,7 +66,6 @@ import {
   createRoofTexture,
 } from '../utils/textures3d';
 import {
-  buildArmchair,
   buildBed,
   buildDiningSet,
   buildMediaCorner,
@@ -75,6 +74,8 @@ import {
   buildTable,
   type FurnitureMaterials,
 } from '../utils/furniture3d';
+import { getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
+import { buildFurnishings } from '../utils/furnishings3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 export interface HouseViewer3DHandle {
@@ -777,6 +778,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       };
 
       const buildFloor = (rooms: HouseProject['rooms'], baseY: number, target: THREE.Group) => {
+        const placed: PlacedFurnishing[] = rooms.flatMap(getFurnishings);
+        if (placed.length > 0) target.add(buildFurnishings(placed, baseY + 0.027, ceilingH - 0.03));
         for (const room of rooms) {
           // Floor slab + interior finish
           const slabY = baseY === plinthH ? plinthH / 2 : baseY - floorSlabH / 2;
@@ -820,7 +823,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
           // Interior furniture & fixtures positioned clear of doors & windows
           // A TV wall brings its own sofa, placed further down
-          if (room.type === 'living' && getRoomMediaWalls(project, room).length === 0) {
+          if (room.furniture) {
+            // Furnished piece by piece, added for the whole floor above
+          } else if (room.type === 'living' && getRoomMediaWalls(project, room).length === 0) {
             const isMainLiving = room.width >= 4.8 && room.depth >= 5.5;
             const sofaX = isMainLiving ? room.x + 1.5 : room.x + room.width / 2;
             const sofaZ = isMainLiving ? room.y + room.depth * 0.72 : room.y + room.depth * 0.54;
@@ -1478,10 +1483,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 : room.y + room.depth / 2;
 
             if (archCuts.length === 0) {
+              // Reaches into the crossing wall without coming out on its other side
+              const wallEnd = thick * 0.21;
               const wMesh = new THREE.Mesh(
                 isHorizWall
-                  ? new THREE.BoxGeometry(wallLen + thick * 0.5, ceilingH, thick)
-                  : new THREE.BoxGeometry(thick, ceilingH, wallLen + thick * 0.5),
+                  ? new THREE.BoxGeometry(wallLen + wallEnd * 2, ceilingH, thick)
+                  : new THREE.BoxGeometry(thick, ceilingH, wallLen + wallEnd * 2),
                 mat
               );
               wMesh.position.set(wx, baseY + ceilingH / 2, wz);
@@ -1508,7 +1515,34 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                     isHorizWall ? other.x + other.width : other.y + other.depth
                   );
                   if (o1 > o0 + 0.05) {
-                    addLining(OPPOSITE_SIDE[side], wallCoord, o0, o1, baseY, ceilingH, target);
+                    const past = wallEnd + 0.016;
+                    addLining(
+                      OPPOSITE_SIDE[side],
+                      wallCoord,
+                      o0 === segStart ? o0 - past : o0,
+                      o1 === segEnd ? o1 + past : o1,
+                      baseY,
+                      ceilingH,
+                      target
+                    );
+                    // The wall end shows inside when the other room goes on past it
+                    const otherStart = isHorizWall ? other.x : other.y;
+                    const otherEnd = otherStart + (isHorizWall ? other.width : other.depth);
+                    for (const [end, dir, goesOn] of [
+                      [segStart, -1, otherStart < segStart - 0.3],
+                      [segEnd, 1, otherEnd > segEnd + 0.3],
+                    ] as const) {
+                      if (!goesOn) continue;
+                      const at = end + dir * (wallEnd + 0.006);
+                      const cap = new THREE.Mesh(
+                        isHorizWall
+                          ? new THREE.BoxGeometry(0.02, ceilingH, thick + 0.03)
+                          : new THREE.BoxGeometry(thick + 0.03, ceilingH, 0.02),
+                        intWallMat
+                      );
+                      cap.position.set(isHorizWall ? at : wallCoord, baseY + ceilingH / 2, isHorizWall ? wallCoord : at);
+                      target.add(cap);
+                    }
                   }
                 }
               }
@@ -1716,6 +1750,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         deck.castShadow = true;
         deck.receiveShadow = true;
         houseGroup.add(deck);
+        const outdoor = getFurnishings(t);
+        if (outdoor.length > 0) houseGroup.add(buildFurnishings(outdoor, deckBaseY + deckH, ceilingH));
 
         if (isUpper) {
           // Modelled with the house to the south, then turned around if the house is to the north
@@ -1899,22 +1935,24 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             step.castShadow = true;
             balcony.add(step);
 
-            // Two minimalist lounge chairs on open east deck overlooking north view
-            for (const lxOff of [t.width - 2.05, t.width - 0.95]) {
-              const lChair = new THREE.Mesh(
-                new THREE.BoxGeometry(0.68, 0.46, 0.72),
-                accentFurnMat
+            // Two simple lounge chairs on the open deck when it has no furniture of its own
+            if (!t.furniture) {
+              for (const lxOff of [t.width - 2.05, t.width - 0.95]) {
+                const lChair = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.68, 0.46, 0.72),
+                  accentFurnMat
+                );
+                lChair.position.set(t.x + lxOff, jBaseY + 0.23, t.y + 0.75);
+                lChair.castShadow = true;
+                balcony.add(lChair);
+              }
+              const sideTable = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.24, 0.42, 12),
+                woodFurnMat
               );
-              lChair.position.set(t.x + lxOff, jBaseY + 0.23, t.y + 0.75);
-              lChair.castShadow = true;
-              balcony.add(lChair);
+              sideTable.position.set(t.x + t.width - 1.5, jBaseY + 0.21, t.y + 0.75);
+              balcony.add(sideTable);
             }
-            const sideTable = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.24, 0.24, 0.42, 12),
-              woodFurnMat
-            );
-            sideTable.position.set(t.x + t.width - 1.5, jBaseY + 0.21, t.y + 0.75);
-            balcony.add(sideTable);
           }
         } else if (t.hasPergola) {
           const postH = ceilingH - 0.1;
@@ -2933,7 +2971,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       }
       for (const c of getStoveChairs(project)) {
         if (storyFilter !== 'all' && storyFilter !== c.floor) continue;
-        const chair = buildArmchair(furniture);
+        const chair = buildFurnishings(
+          [{ kind: 'armchair', x: 0, y: 0, facing: 'north', width: 0.8, depth: 0.82, color: '#C79A4B' }],
+          0,
+          ceilingH
+        );
         chair.position.set(c.x, floorBase(c.floor) + 0.027, c.y);
         chair.rotation.y = Math.atan2(c.x - c.toX, c.y - c.toY);
         houseGroup.add(chair);

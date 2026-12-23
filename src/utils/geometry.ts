@@ -12,6 +12,7 @@ import type {
   Terrace,
   WallSide,
 } from '../types/architecture';
+import { flipFurniture } from './furnishings';
 
 export interface Bounds {
   minX: number;
@@ -500,6 +501,8 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       x: flipX(r.x, r.width),
       openSides: r.openSides?.map(flipSide),
       openPlanSides: r.openPlanSides?.map(flipSide),
+      glassWallSides: r.glassWallSides?.map(flipSide),
+      furniture: flipFurniture(r, 'x'),
       openings: r.openings.map((o) => {
         if (o.side === 'east') return { ...o, side: 'west' as WallSide };
         if (o.side === 'west') return { ...o, side: 'east' as WallSide };
@@ -511,6 +514,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
     })),
     terraces: project.terraces.map((t) => ({
       ...t,
+      furniture: flipFurniture(t, 'x'),
       x: flipX(t.x, t.width),
     })),
     voids: project.voids?.map((v) => ({
@@ -556,6 +560,8 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       y: flipY(r.y, r.depth),
       openSides: r.openSides?.map(flipSide),
       openPlanSides: r.openPlanSides?.map(flipSide),
+      glassWallSides: r.glassWallSides?.map(flipSide),
+      furniture: flipFurniture(r, 'y'),
       openings: r.openings.map((o) => {
         if (o.side === 'north') return { ...o, side: 'south' as WallSide };
         if (o.side === 'south') return { ...o, side: 'north' as WallSide };
@@ -567,6 +573,7 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
     })),
     terraces: project.terraces.map((t) => ({
       ...t,
+      furniture: flipFurniture(t, 'y'),
       y: flipY(t.y, t.depth),
     })),
     voids: project.voids?.map((v) => ({

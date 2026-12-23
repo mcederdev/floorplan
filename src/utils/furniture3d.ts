@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MediaWall } from '../types/architecture';
+import { buildFurnishings } from './furnishings3d';
 import { getScreenSize, type getMediaLayout } from './geometry';
 
 export interface FurnitureMaterials {
@@ -114,18 +115,6 @@ export function buildRug(w: number, d: number, m: FurnitureMaterials): THREE.Gro
   return g;
 }
 
-/** Armchair facing local -z, origin at floor centre */
-export function buildArmchair(m: FurnitureMaterials): THREE.Group {
-  const g = new THREE.Group();
-  box(g, m.linen, [0.76, 0.2, 0.74], [0, 0.32, 0]);
-  box(g, m.linen, [0.76, 0.5, 0.16], [0, 0.66, 0.31]);
-  for (const s of [-1, 1]) {
-    box(g, m.wood, [0.06, 0.06, 0.7], [s * 0.41, 0.56, 0]);
-    for (const z of [-0.3, 0.3]) box(g, m.wood, [0.05, 0.54, 0.05], [s * 0.41, 0.27, z]);
-  }
-  return g;
-}
-
 /**
  * TV on a wall with a bench, sofa and optional 5.1 speakers. The wall face is at local z = 0
  * and the screen faces local +z.
@@ -182,12 +171,17 @@ export function buildMediaCorner(
     box(g, black, [Math.min(1.1, screen.width), 0.07, 0.1], [0, 0.515, 0.2]);
   }
 
-  const rug = buildRug(layout.sofaWidth + 0.4, 1.9, m);
-  rug.position.set(0, 0.027, wall.seatDistance - 0.75);
-  const sofa = buildSofa(layout.sofaWidth, m);
-  sofa.position.set(0, 0.027, wall.seatDistance);
-  const table = buildTable(1.1, 0.6, 0.38, m);
-  table.position.set(0, 0.027, wall.seatDistance - 1.1);
-  g.add(rug, sofa, table);
+  const seat = wall.seatDistance;
+  g.add(
+    buildFurnishings(
+      [
+        { kind: 'rug', x: 0, y: seat - 0.75, facing: 'north', width: layout.sofaWidth + 0.5, depth: 2.1, color: '#A89778' },
+        { kind: 'sofa', x: 0, y: seat, facing: 'north', width: layout.sofaWidth, depth: 0.95 },
+        { kind: 'coffee-table', x: 0, y: seat - 1.15, facing: 'north', width: 1.2, depth: 0.62 },
+      ],
+      0.027,
+      0
+    )
+  );
   return g;
 }

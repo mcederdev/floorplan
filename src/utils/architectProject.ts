@@ -1,6 +1,8 @@
 import type {
   Fireplace,
   FloorVoid,
+  Furnishing,
+  FurnishingKind,
   GlassWall,
   HouseProject,
   MediaWall,
@@ -12,6 +14,7 @@ import type {
   Terrace,
   WallSide,
 } from '../types/architecture';
+import { FURNISHINGS, resizeFurniture } from './furnishings';
 
 /** Turns the AI architect's raw JSON into a valid project without losing the current house */
 
@@ -46,6 +49,34 @@ const box = (raw: Raw, minSize: number, maxSize: number) => ({
 const sides = (v: unknown): WallSide[] | undefined =>
   Array.isArray(v) ? SIDES.filter((s) => v.includes(s)) : undefined;
 
+const KINDS = Object.keys(FURNISHINGS) as FurnishingKind[];
+
+/** The architect's furniture when given, otherwise what the room or terrace already has */
+function cleanFurniture(
+  raw: Raw,
+  size: { width: number; depth: number },
+  previous: Pick<Room, 'width' | 'depth' | 'furniture'> | undefined
+): Furnishing[] | undefined {
+  if (!Array.isArray(raw.furniture) || raw.furniture === previous?.furniture) {
+    return previous && resizeFurniture(previous.furniture, previous, size);
+  }
+  return list(raw.furniture, 60)
+    .filter((f) => KINDS.includes(f.kind as FurnishingKind))
+    .map((f) => {
+      const kind = f.kind as FurnishingKind;
+      const spec = FURNISHINGS[kind];
+      return {
+        kind,
+        x: meters(f.x, size.width / 2, 0.02, size.width - 0.02),
+        y: meters(f.y, size.depth / 2, 0.02, size.depth - 0.02),
+        facing: oneOf(f.facing, SIDES, 'south'),
+        ...(f.width !== undefined && { width: meters(f.width, spec.width, 0.1, 8) }),
+        ...(f.depth !== undefined && { depth: meters(f.depth, spec.depth, 0.02, 6) }),
+        ...(/^#[0-9a-f]{6}$/i.test(String(f.color)) && { color: String(f.color) }),
+      };
+    });
+}
+
 function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
   const size = box(raw, 0.8, 20);
   const openings = list(raw.openings, 8).map((o, oi): Opening => {
@@ -74,6 +105,10 @@ function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
     const value = sides(raw[key]) ?? previous?.[key];
     if (value?.length) room[key] = value;
   }
+  const furniture = cleanFurniture(raw, size, previous);
+  // A room that gets another use also gets other furniture, unless the architect chose it
+  const isKept = !Array.isArray(raw.furniture) || raw.furniture === previous?.furniture;
+  if (furniture && !(isKept && previous?.type !== room.type)) room.furniture = furniture;
   return room;
 }
 
@@ -119,6 +154,7 @@ export function sanitizeArchitectProject(
 
   const terraces = merge<Terrace>('terraces', 6, (t, i, prev) => ({
     ...prev,
+    furniture: cleanFurniture(t, box(t, 1, 24), prev),
     id: text(t.id, `terrace-${i}`),
     label: text(t.label, prev?.label ?? 'Altan'),
     floor: t.floor === undefined ? prev?.floor ?? 1 : Number(t.floor) === 2 ? 2 : 1,

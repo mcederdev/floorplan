@@ -1,4 +1,5 @@
 import type { ArchitectMessage, HouseProject } from '../types/architecture';
+import { FURNISHINGS } from './furnishings';
 import { findProblems, sanitizeArchitectProject } from './architectProject';
 import { getCapability, type SampleError } from './claudeHost';
 
@@ -38,18 +39,22 @@ Fält i project:
 name, style, description: text
 roofType: "gable" | "shed" | "flat" | "hip"; roofPitchDeg: tal; ceilingHeight: tal
 facadeMaterial: "black-timber" | "falu-red" | "plaster" | "natural-wood"; roofColor, trimColor: "#rrggbb"
-rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides?, openPlanSides?, glassWallSides?, openings: [{ id, side, type, offset, width }] }]
+rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides?, openPlanSides?, glassWallSides?, openings: [{ id, side, type, offset, width }], furniture? }]
   type: living | kitchen | dining | bedroom | master | bathroom | wc | hallway | laundry | office | storage | sauna | garage
   floorFinish: oak | tile | concrete | pine | stone
   side: north | south | east | west. openSides har glasräcke, openPlanSides saknar vägg, glassWallSides har glasvägg.
   openings.type: window | door | sliding-door | front-door | arch
-terraces: [{ id, label, floor, x, y, width, depth, hasPergola, hasJacuzzi }]
+terraces: [{ id, label, floor, x, y, width, depth, hasPergola, hasJacuzzi, furniture? }]
 voids: [{ id, label, x, y, width, depth, openToRidge, glazing: "tall"|"windows" }]
 staircases: [{ id, x, y, width, depth, shape: "straight"|"u-turn", startSide }]
 fireplaces: [{ id, label, floor, x, y, width: 0.9, depth: 0.9, corner: "north-east"|"north-west"|"south-east"|"south-west" }]
 mediaWalls: [{ id, label, floor, x, y, length, facing: "north"|"south"|"east"|"west", screenInches, surround, seatDistance }], där x, y är mitten av väggytan som tv:n hänger på och facing är hållet skärmen är vänd mot.
 glassWalls: [{ id, label, x, y, width, facing: "north"|"south", pocket: "west"|"east", pocketWidth, panels }], glaspartier på plan 1 som skjuts in i en väggficka. x, y är glasets västra ände på väggens linje. Fickan ligger i förlängningen av glaset och måste vara bredare än width / panels + 0.1. Lägg inga andra öppningar på samma väggsträcka.
-skylights: [{ id, x, y, width: 0.94, depth: 1.3 }], takfönster sedda uppifrån. De ska ligga helt på ett takfall, inte över nocken.`;
+skylights: [{ id, x, y, width: 0.94, depth: 1.3 }], takfönster sedda uppifrån. De ska ligga helt på ett takfall, inte över nocken.
+furniture: [{ kind, x, y, facing: "north"|"south"|"east"|"west", width?, depth?, color?: "#rrggbb" }], möbler och inredning i ett rum eller på en altan. x, y är möbelns mitt räknat från rummets nordvästra hörn, facing är hållet framsidan vetter mot (fotändan på en säng). Utelämna furniture om möbleringen inte ska ändras, annars skickar du rummets hela lista. Ställ inget framför dörrar. Skåp i kök (cabinet, sink, hob, dishwasher, wine-fridge) står under en worktop.
+  kind: ${Object.entries(FURNISHINGS)
+    .map(([kind, { label }]) => `${kind} (${label.toLowerCase()})`)
+    .join(', ')}`;
 
 const ERRORS: Record<string, string> = {
   not_granted: 'Arkitekten behöver ditt godkännande för att använda Claude. Ladda om sidan och välj Tillåt.',
