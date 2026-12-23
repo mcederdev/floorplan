@@ -11,15 +11,18 @@ import {
   PLINTH_H,
   getBounds,
   getExteriorRuns,
-  getFireplaceShape,
+  getBalconyRails,
+  getChimney,
   getFloorRooms,
-  getRoofHeightAt,
+  getPorch,
   getRoofModel,
   getShellRooms,
   getVoidGlazing,
   hasSecondFloor,
   isExteriorSide,
   isTerraceSouth,
+  PORCH_DEPTH,
+  SIDE_NORMAL,
 } from '../utils/geometry';
 
 interface ElevationViewProps {
@@ -57,20 +60,18 @@ function buildFacade(project: HouseProject, side: WallSide) {
   const shell = getShellRooms(project);
   const roof = getRoofModel(project);
   const horizontal = side === 'south' || side === 'north';
-  const entry = f1.find((r) => r.openings.some((o) => o.type === 'front-door'));
-  const door = entry?.openings.find((o) => o.type === 'front-door');
+  const porch = getPorch(project);
   // The entrance canopy sticks out from the house and has to fit inside the frame
-  const canopy =
-    entry && door && (door.side === 'south' || door.side === 'north')
-      ? [
-          {
-            x: entry.x + door.offset + door.width / 2 - 1.82,
-            y: door.side === 'south' ? entry.y + entry.depth : entry.y - 1.97,
-            width: 3.64,
-            depth: 1.97,
-          },
-        ]
-      : [];
+  const canopy = porch
+    ? [
+        {
+          x: porch.x0 - 0.12,
+          y: porch.dir > 0 ? porch.wall : porch.wall - 1.97,
+          width: porch.x1 - porch.x0 + 0.24,
+          depth: 1.97,
+        },
+      ]
+    : [];
   const all = getBounds([...f1, ...shell], [...project.terraces, ...canopy]);
   const house = getBounds([...f1, ...shell]);
   const facade = FACADE_META[project.facadeMaterial];
@@ -219,7 +220,7 @@ function buildFacade(project: HouseProject, side: WallSide) {
           r.y <= st.y + 0.1 &&
           r.y + r.depth >= st.y + st.depth - 0.1
       );
-      if (inside || Math.abs(x1 - getBounds(f1).maxX) > 0.15) continue;
+      if (inside || Math.abs(x1 - getBounds(shell).maxX) > 0.15) continue;
       const w = Math.min(1.2, st.depth - 0.8);
       const c = st.y + st.depth / 2;
       parts.push({
@@ -328,15 +329,14 @@ function buildFacade(project: HouseProject, side: WallSide) {
 
   // --- Chimneys ----------------------------------------------------------
   for (const fp of project.fireplaces ?? []) {
-    const { flue } = getFireplaceShape(fp);
-    const base = getRoofHeightAt(roof, project.roofType, flue.x, flue.y) - 0.1;
+    const { flue, base, top } = getChimney(project, fp, roof);
     const v = horizontal ? flue.x : flue.y;
     parts.push({
       near: nearness(horizontal ? flue.y : flue.x),
       el: (
         <g key={fp.id}>
-          {rect('p', v - 0.15, v + 0.15, base, base + 1.35, { fill: '#3A3E44', stroke: line, strokeWidth: 0.8 })}
-          {rect('c', v - 0.23, v + 0.23, base + 1.4, base + 1.46, { fill: '#3A3E44', stroke: line, strokeWidth: 0.6 })}
+          {rect('p', v - 0.15, v + 0.15, base, top, { fill: '#3A3E44', stroke: line, strokeWidth: 0.8 })}
+          {rect('c', v - 0.23, v + 0.23, top + 0.05, top + 0.11, { fill: '#3A3E44', stroke: line, strokeWidth: 0.6 })}
         </g>
       ),
     });
@@ -361,7 +361,6 @@ function buildFacade(project: HouseProject, side: WallSide) {
         (south
           ? t.y + t.depth - Math.max(...under.map((r) => r.y + r.depth))
           : Math.min(...under.map((r) => r.y)) - t.y) > 0.15;
-      const posts = Math.max(2, Math.round((v1 - v0) / 1.8));
       parts.push({
         near: near + 0.03,
         el: (
@@ -375,14 +374,35 @@ function buildFacade(project: HouseProject, side: WallSide) {
                 ? rect('j', t.x + 0.45, t.x + 0.45 + Math.min(2.15, t.depth - 0.8), deck + 0.18, deck + 1.0, { fill: '#A9825A' })
                 : rect('j', (v0 + v1) / 2 - 1.05, (v0 + v1) / 2 + 1.05, deck + 0.18, deck + 1.0, { fill: '#A9825A' }))}
             {rect('d', v0, v1, deck - 0.1, deck + 0.18, { fill: trim, stroke: line, strokeWidth: 0.8 })}
-            {rect('g', v0, v1, deck + 0.18, deck + 1.2, { fill: '#D4E6F0', fillOpacity: 0.45 })}
-            {Array.from({ length: posts + 1 }, (_, k) => {
-              const p = v0 + 0.03 + ((v1 - v0 - 0.06) * k) / posts;
-              return rect(`p${k}`, p - 0.03, p + 0.03, deck + 0.18, deck + 1.2, { fill: trim });
-            })}
-            {rect('h', v0, v1, deck + 1.18, deck + 1.25, { fill: trim })}
           </g>
         ),
+      });
+      // Railings one by one: seen from the front as glass, from the end as a post
+      getBalconyRails(project, t).forEach((rail, k) => {
+        const alongX = rail.side === 'north' || rail.side === 'south';
+        if (alongX !== horizontal) {
+          const n = SIDE_NORMAL[rail.side];
+          const c = rail.coord - (alongX ? n.y : n.x) * 0.03;
+          parts.push({
+            near: Math.max(nearness(rail.from), nearness(rail.to)) + 0.035,
+            el: rect(`${t.id}-e${k}`, c - 0.03, c + 0.03, deck + 0.18, deck + 1.25, { fill: trim }),
+          });
+          return;
+        }
+        const posts = Math.max(2, Math.round((rail.to - rail.from) / 1.8));
+        parts.push({
+          near: nearness(rail.coord) + 0.04,
+          el: (
+            <g key={`${t.id}-r${k}`}>
+              {rect('g', rail.from, rail.to, deck + 0.18, deck + 1.2, { fill: '#D4E6F0', fillOpacity: 0.45 })}
+              {Array.from({ length: posts + 1 }, (_, i) => {
+                const p = rail.from + 0.03 + ((rail.to - rail.from - 0.06) * i) / posts;
+                return rect(`p${i}`, p - 0.03, p + 0.03, deck + 0.18, deck + 1.2, { fill: trim });
+              })}
+              {rect('h', rail.from, rail.to, deck + 1.18, deck + 1.25, { fill: trim })}
+            </g>
+          ),
+        });
       });
     } else {
       const beam = 0.26 + project.ceilingHeight - 0.1;
@@ -410,17 +430,16 @@ function buildFacade(project: HouseProject, side: WallSide) {
   }
 
   // --- Entrance canopy ---------------------------------------------------
-  if (entry && door && (door.side === 'south' || door.side === 'north')) {
-    const out = door.side === 'south' ? 1 : -1;
-    const wall = door.side === 'south' ? entry.y + entry.depth : entry.y;
-    const c = entry.x + door.offset + door.width / 2;
-    const [v0, v1] = horizontal ? [c - 1.7, c + 1.7] : [Math.min(wall, wall + out * 1.85), Math.max(wall, wall + out * 1.85)];
-    const visible = !horizontal || side === door.side;
+  if (porch) {
+    const { wall, dir: out } = porch;
+    const edge = wall + out * PORCH_DEPTH;
+    const [v0, v1] = horizontal ? [porch.x0, porch.x1] : [Math.min(wall, edge), Math.max(wall, edge)];
+    const visible = !horizontal || side === porch.door.side;
     if (visible) {
       const top = PLINTH_H + 2.48;
       const posts = horizontal ? [v0 + 0.12, v1 - 0.12] : [out > 0 ? v1 - 0.12 : v0 + 0.12];
       parts.push({
-        near: horizontal ? nearness(wall + out * 1.85) : nearness(side === 'east' ? c + 1.7 : c - 1.7),
+        near: horizontal ? nearness(edge) : nearness(side === 'east' ? porch.x1 : porch.x0),
         el: (
           <g key="entry">
             {rect('s', v0, v1, 0, PLINTH_H - 0.06, { fill: '#C9AE88', stroke: '#7D6645', strokeWidth: 0.8 })}

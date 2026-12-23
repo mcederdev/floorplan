@@ -3,6 +3,7 @@ import type {
   Fireplace,
   FloorVoid,
   HouseProject,
+  MediaWall,
   Opening,
   Room,
   RoomType,
@@ -520,6 +521,11 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
     })),
+    mediaWalls: project.mediaWalls?.map((m) => ({
+      ...m,
+      x: flipX(m.x, 0),
+      facing: flipSide(m.facing),
+    })),
     fireplaces: project.fireplaces?.map((fp) => ({
       ...fp,
       x: flipX(fp.x, fp.width),
@@ -564,6 +570,11 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       y: flipY(st.y, st.depth),
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
+    })),
+    mediaWalls: project.mediaWalls?.map((m) => ({
+      ...m,
+      y: flipY(m.y, 0),
+      facing: flipSide(m.facing),
     })),
     fireplaces: project.fireplaces?.map((fp) => ({
       ...fp,
@@ -762,11 +773,201 @@ export function getVoidGlazing(
 export function hasDiningArea(room: Room): boolean {
   return room.type === 'kitchen' && room.depth >= 6 && room.width >= 4;
 }
-/** Dining table centre, meters south of the kitchen's north wall */
-export const DINING_CENTER_Y = 2.0;
+/** Dining table centre, meters south of the kitchen's north wall, midway between wall and island */
+export function getDiningCenterY(room: Room): number {
+  return 2 + Math.max(0, (room.depth - 6.7) / 2);
+}
 
 /** True when a terrace lies on the south side of the house, so its outer edge is the south one */
 export function isTerraceSouth(project: HouseProject, t: Terrace): boolean {
   const b = getBounds(project.rooms.filter((r) => r.floor === 1));
   return t.y + t.depth / 2 > b.minY + b.depth / 2;
+}
+
+/** Outward unit vector of a wall side in plan coordinates */
+export const SIDE_NORMAL: Record<WallSide, { x: number; y: number }> = {
+  north: { x: 0, y: -1 },
+  south: { x: 0, y: 1 },
+  east: { x: 1, y: 0 },
+  west: { x: -1, y: 0 },
+};
+
+export interface PlanRect {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+}
+
+/** The parts of `rect` that none of the `covers` lie over */
+export function subtractRects(rect: PlanRect, covers: PlanRect[]): PlanRect[] {
+  let parts = [rect];
+  for (const c of covers) {
+    parts = parts.flatMap((p) => {
+      const x0 = Math.max(p.x, c.x);
+      const x1 = Math.min(p.x + p.width, c.x + c.width);
+      const y0 = Math.max(p.y, c.y);
+      const y1 = Math.min(p.y + p.depth, c.y + c.depth);
+      if (x1 - x0 < 0.02 || y1 - y0 < 0.02) return [p];
+      return [
+        { x: p.x, y: p.y, width: p.width, depth: y0 - p.y },
+        { x: p.x, y: y1, width: p.width, depth: p.y + p.depth - y1 },
+        { x: p.x, y: y0, width: x0 - p.x, depth: y1 - y0 },
+        { x: x1, y: y0, width: p.x + p.width - x1, depth: y1 - y0 },
+      ].filter((r) => r.width > 0.02 && r.depth > 0.02);
+    });
+  }
+  return parts;
+}
+
+export interface RailRun extends WallRun {
+  side: WallSide;
+}
+
+/** Edges of an upper balcony that need a railing: not towards the house or an adjoining balcony */
+export function getBalconyRails(project: HouseProject, t: Terrace): RailRun[] {
+  const neighbours: PlanRect[] = [
+    ...getShellRooms(project),
+    ...project.terraces.filter((o) => o.id !== t.id && (o.floor ?? 1) === 2),
+  ];
+  return (['north', 'south', 'west', 'east'] as WallSide[]).flatMap((side) => {
+    const horizontal = side === 'north' || side === 'south';
+    const n = SIDE_NORMAL[side];
+    const coord = horizontal
+      ? side === 'north' ? t.y : t.y + t.depth
+      : side === 'west' ? t.x : t.x + t.width;
+    // A thin strip just outside the edge shows what the balcony borders on
+    const out = coord + (horizontal ? n.y : n.x) * 0.1;
+    const strip: PlanRect = horizontal
+      ? { x: t.x, y: out - 0.04, width: t.width, depth: 0.08 }
+      : { x: out - 0.04, y: t.y, width: 0.08, depth: t.depth };
+    return subtractRects(strip, neighbours)
+      .map((r) => ({
+        side,
+        coord,
+        from: horizontal ? r.x : r.y,
+        to: horizontal ? r.x + r.width : r.y + r.depth,
+      }))
+      .filter((r) => r.to - r.from > 0.1);
+  });
+}
+
+/** Where a stove's flue leaves the house and how high the chimney reaches */
+export function getChimney(
+  project: HouseProject,
+  fp: Fireplace,
+  roof = getRoofModel(project)
+): { flue: { x: number; y: number }; base: number; top: number; throughLowRoof: boolean } {
+  const { flue } = getFireplaceShape(fp);
+  const inShell = getShellRooms(project).some(
+    (r) => flue.x > r.x && flue.x < r.x + r.width && flue.y > r.y && flue.y < r.y + r.depth
+  );
+  if (inShell || !hasSecondFloor(project)) {
+    const base = getRoofHeightAt(roof, project.roofType, flue.x, flue.y) - 0.1;
+    return { flue, base, top: base + 1.35, throughLowRoof: false };
+  }
+  // Beside the upper floor: up through the lower roof and past the nearest part of the main roof
+  const near = Math.max(
+    ...roof.wings.map((w) =>
+      getRoofHeightAt(
+        roof,
+        project.roofType,
+        Math.max(w.minX, Math.min(w.maxX, flue.x)),
+        Math.max(w.minY, Math.min(w.maxY, flue.y))
+      )
+    )
+  );
+  return {
+    flue,
+    base: PLINTH_H + project.ceilingHeight + FLOOR_SLAB_H,
+    top: near + 1.1,
+    throughLowRoof: true,
+  };
+}
+
+export const PORCH_DEPTH = 1.85;
+
+/** Entrance porch in front of a door facing north or south, narrowed beside a projecting wing */
+export function getPorch(project: HouseProject) {
+  const rooms = getFloorRooms(project, 1);
+  for (const room of rooms) {
+    const door = room.openings.find((o) => o.type === 'front-door');
+    if (!door || (door.side !== 'south' && door.side !== 'north')) continue;
+    const dir = door.side === 'south' ? 1 : -1;
+    const wall = dir > 0 ? room.y + room.depth : room.y;
+    const center = room.x + door.offset + door.width / 2;
+    let x0 = center - 1.7;
+    let x1 = center + 1.7;
+    let step0 = x0 - 0.25;
+    let step1 = x1 + 0.25;
+    for (const r of rooms) {
+      const inFront = dir > 0 ? r.y + r.depth > wall + 0.3 && r.y < wall + PORCH_DEPTH : r.y < wall - 0.3 && r.y + r.depth > wall - PORCH_DEPTH;
+      if (!inFront) continue;
+      if (r.x > center && r.x < x1 + 0.3) step1 = x1 = r.x - 0.3;
+      if (r.x + r.width < center && r.x + r.width > x0 - 0.3) step0 = x0 = r.x + r.width + 0.3;
+    }
+    return { room, door, dir, wall, center, x0, x1, step0, step1 };
+  }
+  return null;
+}
+
+/** Width and height in meters of a 16:9 screen */
+export function getScreenSize(inches: number) {
+  return { width: inches * 0.0254 * 0.872, height: inches * 0.0254 * 0.49 };
+}
+
+export const MEDIA_WALL_THICK = 0.12;
+
+/**
+ * Furniture around a TV wall: `u` runs along the wall from its middle, `v` out into the room.
+ * Shared by the 2D plan and the 3D model.
+ */
+export function getMediaLayout(m: MediaWall) {
+  const front = Math.min(m.length / 2 - 0.25, getScreenSize(m.screenInches).width / 2 + 0.4);
+  const sofaWidth = Math.min(2.6, m.length - 0.4);
+  return {
+    sofaWidth,
+    benchWidth: Math.min(2 * front - 0.36, 2),
+    fronts: [-front, front].map((u) => ({ u, v: 0.2 })),
+    sub: { u: front + 0.02, v: 0.62 },
+    rears: [-1, 1].map((s) => ({ u: s * (sofaWidth / 2 + 0.3), v: m.seatDistance + 0.25 })),
+  };
+}
+
+/** TV walls standing in a room */
+export function getRoomMediaWalls(project: HouseProject, room: Room): MediaWall[] {
+  return (project.mediaWalls ?? []).filter(
+    (m) =>
+      m.floor === room.floor &&
+      m.x > room.x - 0.05 &&
+      m.x < room.x + room.width + 0.05 &&
+      m.y > room.y - 0.05 &&
+      m.y < room.y + room.depth + 0.05
+  );
+}
+
+/** Two armchairs facing the stove, in living rooms large enough to have a TV corner as well */
+export function getStoveChairs(project: HouseProject): { x: number; y: number; floor: 1 | 2; toX: number; toY: number }[] {
+  return (project.fireplaces ?? []).flatMap((fp) => {
+    const { cornerX, cornerY, dirX, dirY } = getFireplaceShape(fp);
+    const room = project.rooms.find(
+      (r) =>
+        r.floor === fp.floor &&
+        r.type === 'living' &&
+        r.width * r.depth >= 45 &&
+        Math.abs(dirX > 0 ? cornerX - r.x : cornerX - r.x - r.width) < 0.3 &&
+        Math.abs(dirY > 0 ? cornerY - r.y : cornerY - r.y - r.depth) < 0.3
+    );
+    if (!room || getRoomMediaWalls(project, room).length === 0) return [];
+    return [
+      [2.45, 1.15],
+      [1.0, 2.6],
+    ].map(([u, v]) => ({
+      x: cornerX + dirX * u,
+      y: cornerY + dirY * v,
+      floor: fp.floor,
+      toX: cornerX + dirX * 0.4,
+      toY: cornerY + dirY * 0.4,
+    }));
+  });
 }

@@ -96,6 +96,25 @@ export interface Fireplace {
   corner: 'north-east' | 'north-west' | 'south-east' | 'south-west';
 }
 
+/** Windowless wall with a wall-mounted TV, speakers around it and a sofa facing it */
+export interface MediaWall {
+  id: string;
+  label: string;
+  floor: 1 | 2;
+  /** Middle of the wall face the TV hangs on */
+  x: number;
+  y: number;
+  length: number;
+  /** Direction the screen faces */
+  facing: WallSide;
+  /** Screen diagonal in inches */
+  screenInches: number;
+  /** Front, rear and bass speakers around the sofa (5.1) */
+  surround: boolean;
+  /** Meters from the screen to the middle of the sofa */
+  seatDistance: number;
+}
+
 export interface Terrace {
   id: string;
   label: string;
@@ -124,6 +143,7 @@ export interface HouseProject {
   voids?: FloorVoid[];
   staircases?: Staircase[];
   fireplaces?: Fireplace[];
+  mediaWalls?: MediaWall[];
   updatedAt: string;
 }
 
@@ -143,7 +163,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'gallery';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {
