@@ -87,6 +87,7 @@ export async function saveFile(filename: string, data: Blob): Promise<boolean> {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // The browser reads the file after the click
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return true;
 }
