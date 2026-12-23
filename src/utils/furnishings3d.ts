@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { getSeats, type PlacedFurnishing } from './furnishings';
 import { Piece, mergePieces, shade, type Vec3 } from './piece3d';
+import { addCar } from './carport3d';
 import { addTree } from './plants3d';
 
 
@@ -783,6 +784,9 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       break;
     case 'boulder':
       p.stone('#99978F', w / 2, [0, w * 0.2, 0], [1, 0.72, 0.86], seed);
+      break;
+    case 'car':
+      addCar(p, w, d, color ?? '#D9DCDD');
       break;
     case 'hedge':
     case 'birch':

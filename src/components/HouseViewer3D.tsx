@@ -57,6 +57,7 @@ import {
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getStairwellWalls,
   subtractRects,
 } from '../utils/geometry';
 import {
@@ -81,6 +82,16 @@ import { getDeckHeight } from '../utils/garden';
 import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
+
+/** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
+function getViewSides(project: HouseProject, cx: number): { open: 1 | -1; entry: 1 | -1 } {
+  const pool = project.garden?.areas.find((a) => a.kind === 'pool');
+  const hall = project.rooms.find((r) => r.openings.some((o) => o.type === 'front-door'));
+  return {
+    open: pool && pool.x + pool.width / 2 < cx ? -1 : 1,
+    entry: pool && hall && hall.x + hall.width / 2 > cx ? 1 : -1,
+  };
+}
 
 export interface HouseViewer3DHandle {
   captureSnapshot: () => string | null;
@@ -1805,7 +1816,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           project.garden,
           getDeckHeight(project),
           project.terraces.filter((t) => (t.floor ?? 1) === 1),
-          outdoorDeckMat
+          { deck: outdoorDeckMat, facade: extWallMat, trim: trimMat }
         );
         houseGroup.add(garden);
         garden.traverse((o) => {
@@ -2248,59 +2259,35 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         }
 
         // Enclose upper-level exterior perimeter walls of any stairwell extending outside Floor 2 rooms/voids (e.g. SE corner)
-        const shellB = getBounds(getShellRooms(project));
         for (const st of project.staircases ?? []) {
-          const coveredByF2 = f2Rooms.some(
-            (r) =>
-              r.x <= st.x + 0.1 &&
-              r.x + r.width >= st.x + st.width - 0.1 &&
-              r.y <= st.y + 0.1 &&
-              r.y + r.depth >= st.y + st.depth - 0.1
-          );
-          const coveredByVoid = f2Voids.some(
-            (v) =>
-              v.x <= st.x + 0.1 &&
-              v.x + v.width >= st.x + st.width - 0.1 &&
-              v.y <= st.y + 0.1 &&
-              v.y + v.depth >= st.y + st.depth - 0.1
-          );
-          if (coveredByF2 || coveredByVoid) continue;
           const swBaseY = plinthH + ceilingH + floorSlabH;
           const swMidY = swBaseY + ceilingH / 2;
-          if (Math.abs(st.x + st.width - shellB.maxX) < 0.15) {
-            const ew = new THREE.Mesh(
-              new THREE.BoxGeometry(wallThick, ceilingH, st.depth + wallThick * 0.5),
+          for (const side of getStairwellWalls(project, st)) {
+            const across = side === 'north' || side === 'south';
+            const x = side === 'east' ? st.x + st.width : side === 'west' ? st.x : st.x + st.width / 2;
+            const z = side === 'south' ? st.y + st.depth : side === 'north' ? st.y : st.y + st.depth / 2;
+            const place = (size: [number, number, number], y: number, material: THREE.Material) => {
+              const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+              mesh.position.set(x, y, z);
+              floor2Group.add(mesh);
+              return mesh;
+            };
+            const wall = place(
+              across
+                ? [st.width + wallThick * 0.5, ceilingH, wallThick]
+                : [wallThick, ceilingH, st.depth + wallThick * 0.5],
+              swMidY,
               extWallMat
             );
-            ew.position.set(st.x + st.width, swMidY, st.y + st.depth / 2);
-            ew.castShadow = true;
-            ew.receiveShadow = true;
-            floor2Group.add(ew);
-            addLining('east', st.x + st.width, st.y, st.y + st.depth, swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
-            const swFrame = new THREE.Mesh(
-              new THREE.BoxGeometry(wallThick + 0.08, 1.48, Math.min(1.2, st.depth - 0.8) + 0.14),
-              trimMat
-            );
-            swFrame.position.set(st.x + st.width, swBaseY + 1.52, st.y + st.depth / 2);
-            floor2Group.add(swFrame);
-            // Tall stairwell daylight window on east wall
-            const swWin = new THREE.Mesh(
-              new THREE.BoxGeometry(wallThick + 0.12, 1.38, Math.min(1.2, st.depth - 0.8)),
-              glassMat
-            );
-            swWin.position.set(st.x + st.width, swBaseY + 1.52, st.y + st.depth / 2);
-            floor2Group.add(swWin);
-          }
-          if (Math.abs(st.y + st.depth - shellB.maxY) < 0.15) {
-            const sw = new THREE.Mesh(
-              new THREE.BoxGeometry(st.width + wallThick * 0.5, ceilingH, wallThick),
-              extWallMat
-            );
-            sw.position.set(st.x + st.width / 2, swMidY, st.y + st.depth);
-            sw.castShadow = true;
-            sw.receiveShadow = true;
-            floor2Group.add(sw);
-            addLining('south', st.y + st.depth, st.x, st.x + st.width, swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            const from = across ? st.x : st.y;
+            addLining(side, across ? z : x, from, from + (across ? st.width : st.depth), swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
+            if (across) continue;
+            // Tall daylight window in the wall along the stairs
+            const length = Math.min(1.2, st.depth - 0.8);
+            place([wallThick + 0.08, 1.48, length + 0.14], swBaseY + 1.52, trimMat);
+            place([wallThick + 0.12, 1.38, length], swBaseY + 1.52, glassMat);
           }
         }
       }
@@ -3135,7 +3122,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       if (!hasCenteredRef.current) {
         hasCenteredRef.current = true;
         const dist = fitDistance(houseSpan, camera.aspect);
-        camera.position.set(cx + dist * 0.78, dist * 0.56, cz + dist * 0.88);
+        camera.position.set(cx + getViewSides(project, cx).open * dist * 0.78, dist * 0.56, cz + dist * 0.88);
         controls.target.set(cx, 1.5, cz);
         controls.update();
       }
@@ -3210,6 +3197,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const front = entrySide === 'north' ? -1 : 1;
 
     const pool = project.garden?.areas.find((a) => a.kind === 'pool');
+    const carport = project.garden?.areas.find((a) => a.kind === 'carport');
 
     function goToCamera(preset: CameraPreset) {
       const { cx, cz, size } = boundsCenterRef.current;
@@ -3217,14 +3205,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       if (!camera) return;
       const dist = fitDistance(size, camera.aspect);
       let fov = 40;
+      const { open, entry } = getViewSides(project, cx);
       if (preset === 'overview') {
-        _camTargetPos.set(cx + dist * 0.78, dist * 0.56, cz + dist * 0.88);
+        _camTargetPos.set(cx + open * dist * 0.78, dist * 0.56, cz + dist * 0.88);
         _camTargetLook.set(cx, 1.6, cz);
       } else if (preset === 'entrance') {
-        _camTargetPos.set(cx - dist * 0.42, 4.6, cz + front * dist * 0.92);
+        _camTargetPos.set(cx + entry * dist * 0.42, 4.6, cz + front * dist * 0.92);
         _camTargetLook.set(cx, 2.4, cz);
       } else if (preset === 'garden') {
-        _camTargetPos.set(cx + dist * 0.5, 7.5, cz - front * dist * 0.85);
+        _camTargetPos.set(cx + open * dist * 0.5, 7.5, cz - front * dist * 0.85);
         _camTargetLook.set(cx, 2, cz);
       } else if (preset === 'pool' && pool) {
         const out = pool.y + pool.depth / 2 < cz ? -1 : 1;
@@ -3232,15 +3221,28 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         const away = camera.aspect < 1 ? 11 : 7.5;
         fov = camera.aspect < 1 ? 62 : 50;
         if (storyFilter === 2) setStoryFilter('all');
-        _camTargetPos.set(pool.x + pool.width * 0.92, 3.9, pool.y + pool.depth / 2 + out * away);
-        _camTargetLook.set(pool.x + pool.width * 0.42, 0.9, pool.y + pool.depth / 2 - out * 3);
+        _camTargetPos.set(pool.x + pool.width * (0.5 + open * 0.42), 3.9, pool.y + pool.depth / 2 + out * away);
+        _camTargetLook.set(pool.x + pool.width * (0.5 - open * 0.08), 0.9, pool.y + pool.depth / 2 - out * 3);
+      } else if (preset === 'carport' && carport) {
+        const c = carport;
+        const out = c.facing === 'north' ? -1 : 1;
+        const house = c.screen === 'east' ? -1 : 1;
+        const away = camera.aspect < 1 ? 13 : 8.5;
+        fov = camera.aspect < 1 ? 55 : 48;
+        if (storyFilter === 2) setStoryFilter('all');
+        _camTargetPos.set(
+          c.x + c.width / 2 + house * away * 0.28,
+          2.9,
+          (out > 0 ? c.y + c.depth : c.y) + out * away
+        );
+        _camTargetLook.set(c.x + c.width / 2 + house * 0.2, 1.3, c.y + c.depth / 2);
       } else if (preset === 'plot' && project.garden) {
         const g = project.garden;
         const far = fitDistance(Math.max(g.width, g.depth) * 0.72, camera.aspect);
         const mx = g.x + g.width / 2;
         const mz = g.y + g.depth / 2;
         if (storyFilter === 2) setStoryFilter('all');
-        _camTargetPos.set(mx + far * 0.42, far * 0.66, mz - front * far * 0.78);
+        _camTargetPos.set(mx + open * far * 0.42, far * 0.66, mz - front * far * 0.78);
         _camTargetLook.set(mx, 0, mz - front * 2);
       } else if (preset === 'living' && livingRoom) {
         const r = livingRoom;
@@ -3278,7 +3280,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         if (storyFilter === 2) setStoryFilter('all');
         // Far enough for the whole width to fit in the view, also on a phone held upright
         const away = Math.max(8.5, (w.width * 0.6) / (Math.tan((fov * Math.PI) / 360) * camera.aspect));
-        _camTargetPos.set(mid + w.width * 0.12, 2.6, w.y + out * away);
+        _camTargetPos.set(mid + open * w.width * 0.12, 2.6, w.y + out * away);
         _camTargetLook.set(mid, 1.9, w.y);
       } else if (preset === 'gallery' && upperVoid) {
         const v = upperVoid;
@@ -3327,6 +3329,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     /** Stops of the guided tour: what to show and what to say about it */
     const tour: { text: string; run: () => void }[] = [
       { text: `${project.name} från söder`, run: () => goToCamera('overview') },
+      ...(carport ? [{ text: 'Infarten och carporten', run: () => goToCamera('carport') }] : []),
       { text: 'Entrén', run: () => goToCamera('entrance') },
       ...(livingRoom ? [{ text: 'Vardagsrummet', run: () => goToCamera('living') }] : []),
       ...(mediaWall ? [{ text: 'Tv-väggen med surroundljud', run: () => goToCamera('media') }] : []),
@@ -3696,6 +3699,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                       ['garden', 'Altan'],
                       ...(pool ? [['pool', 'Poolen']] : []),
                       ...(project.garden ? [['plot', 'Trädgården']] : []),
+                      ...(carport ? [['carport', 'Carport']] : []),
                       ['top', 'Ovanifrån'],
                       ...(glassWall ? [['glass', 'Glasväggen']] : []),
                       ...(livingRoom ? [['living', 'Vardagsrum inne']] : []),

@@ -101,6 +101,7 @@ export type FurnishingKind =
   | 'stepping-stones'
   | 'garden-light'
   | 'boulder'
+  | 'car'
   | 'hedge'
   | 'birch'
   | 'pine'
@@ -250,7 +251,7 @@ export interface Terrace {
 /** Part of the garden with its own surface; decks and pools are level with the terrace */
 export interface GardenArea {
   id: string;
-  kind: 'deck' | 'pool' | 'gravel' | 'bed';
+  kind: 'deck' | 'pool' | 'gravel' | 'bed' | 'paving' | 'carport';
   label?: string;
   x: number;
   y: number;
@@ -258,6 +259,12 @@ export interface GardenArea {
   depth: number;
   /** Plants in a bed */
   planting?: 'grasses' | 'lavender' | 'flowers' | 'shrubs';
+  /** Carport: the side the cars drive in from */
+  facing?: 'north' | 'south';
+  /** Carport: the long side closed with slats; the other one is open towards the house */
+  screen?: 'west' | 'east';
+  /** Carport: depth of the storeroom at the back */
+  storage?: number;
 }
 
 /** The plot around the house: lawn, areas on it and what stands there */
@@ -310,7 +317,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass' | 'pool' | 'plot';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass' | 'pool' | 'plot' | 'carport';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {

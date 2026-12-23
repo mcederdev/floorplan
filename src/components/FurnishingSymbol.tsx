@@ -357,6 +357,15 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
         return <circle r={2.4} fill="#F2C65F" stroke="#A9812C" strokeWidth={0.7} />;
       case 'boulder':
         return <ellipse rx={w / 2} ry={d * 0.42} fill="#C2C0B9" stroke="#8C8A83" strokeWidth={0.8} />;
+      case 'car':
+        return (
+          <>
+            <rect x={l} y={t} width={w} height={d} rx={w * 0.26} fill="#F2F3F4" stroke={STROKE} strokeWidth={0.95} />
+            <path d={`M${-w * 0.36} ${d * 0.24}Q0 ${d * 0.33} ${w * 0.36} ${d * 0.24}L${w * 0.3} ${d * 0.1}L${-w * 0.3} ${d * 0.1}Z`} fill={SOFT} stroke={STROKE} strokeWidth={0.7} />
+            <path d={`M${-w * 0.33} ${-d * 0.36}H${w * 0.33}L${w * 0.28} ${-d * 0.25}H${-w * 0.28}Z`} fill={SOFT} stroke={STROKE} strokeWidth={0.7} />
+            <rect x={-w * 0.3} y={-d * 0.23} width={w * 0.6} height={d * 0.31} rx={3} {...line} strokeWidth={0.6} />
+          </>
+        );
       case 'hedge':
         return (
           <>

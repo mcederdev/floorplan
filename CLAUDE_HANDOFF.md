@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 30, gives `ritstudio_projects_v30` / `ritstudio_active_id_v30`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 31, gives `ritstudio_projects_v31` / `ritstudio_active_id_v31`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -41,16 +41,19 @@
 - The guided tour is a list of stops (`tour`) that reuse the camera presets. Touching the model ends it.
 
 ### Garden
-- `HouseProject.garden` holds `areas` (deck, pool, gravel, bed) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.
+- `HouseProject.garden` holds `areas` (deck, pool, gravel, bed, paving, carport) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.
 - `getDeckHeight`: ground decks are level with the indoor floor when the project has a glass wall, otherwise 0.26 m.
 - `garden3d.ts` cuts holes for pools in the deck and the lawn. `plants3d.ts` builds trees and bed plants; `getBedPlants` gives the same plants to the plan and 3D.
 - `clearView` hides trees that stand between the camera and what it looks at. Each tree is its own group for that reason; everything else is merged.
+- A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v30)
+## Current State of Villa Björkhagen (v31)
+- **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
+- Carport `tr-carport` (`x:-8.2..-2.2, y:11.9..20.0`, storeroom 2.5 m at the back, 4.6 m from the plot edge) with a drive to the road. At 48.6 m2 it needs a building permit in a zoned area. `carport3d.ts` builds it.
 - Plan 1 (8 rooms): `vb-living` (`x:11.6..19.0, y:7.7..16.2`) and `vb-kitchen` (`x:6.4..11.6, y:7.7..16.2`) are one open space without inner walls and project 1.8 m south of the upper floor. Corner stove `vb-hornkamin` in the NE corner (`x:17.98, y:8.07`, in front of the east pocket). Stair `vb-stair` against the east outer wall (`x:16.8..19.0, y:11.1..14.4`, U-turn, starts north, railing west). TV `vb-tv` on the windowless part of the south outer wall (centre `x:14.2`, facing north, 75 inches, 5.1). `vb-hall` (2.1 m open arch `op-8b` to kitchen, `Huvudentré` south), `vb-laundry`, `vb-bed3`, `vb-passage`, `vb-bath`, `vb-bed2`.
 - Plan 2 (10 rooms, `x:0..19.0, y:5.6..14.4`): `vb2-wic`, `vb2-master`, `vb2-sauna`, `vb2-bath`, `vb2-bath-hall` (`6.4..7.7, 7.7..9.9`), `vb2-loft-w`, `vb2-loft` (`7.7..11.0, 9.9..14.4`, sliding door to the balcony), `vb2-corridor` (`11.0..16.8, 9.9..11.1`), `vb2-stairs` (`16.8..19.0, 9.9..11.1`), `vb2-room2` (`11.0..16.8, 11.1..14.4`). `vb2-void` (`7.7..19.0, 7.7..9.9`).
-- Garden in `src/data/bjorkhagenGarden.ts` (plot `x:-7.5, y:-15, 34 x 38 m`, house coordinates). Sun deck `x:6.4..19, y:-4.5..3.5` continues from the terrace, both level with the floor inside; pool `x:8..17.4, y:-3..0.6`; fire pit to the west; outdoor kitchen on the terrace against the west wing. Keep tall trees out of the line from the north to the glass wall.
+- Garden in `src/data/bjorkhagenGarden.ts` (plot `x:-12.8, y:-15, 39.3 x 40 m`, house coordinates). Sun deck `x:6.4..19, y:-4.5..3.5` continues from the terrace, both level with the floor inside; pool `x:8..17.4, y:-3..0.6`; fire pit to the west; outdoor kitchen on the terrace against the west wing. Keep tall trees out of the line from the north to the glass wall.
 - Glass wall towards the terrace in two halves (`vb-glasvagg` `x:8.11..12.58`, `vb-glasvagg-ost` `x:12.82..17.29`, `y:7.7`, three panels each) with a load-bearing pillar between them. Each half slides away from the pillar into its own pocket (`x:6.4..8.11` in the kitchen, `x:17.29..19` behind the stove). A structural engineer must size the pillar and beams, and the pocket wall behind the stove needs fire protection.
 - Kitchen in L-form: tall units, sink and dishwasher along the south wall, and a worktop with hob, oven and wine fridge towards the living room (`x:10.1..11.1, y:12.6..16.06`, bar stools on the living room side).
 - Skylights: five over kitchen/living room (through the void), two over `vb2-loft`, two over `vb2-master`. Dining table for ten.

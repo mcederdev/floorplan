@@ -30,6 +30,7 @@ import {
   isTerraceSouth,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getStairwellWalls,
 } from '../utils/geometry';
 import { getDeckHeight } from '../utils/garden';
 
@@ -268,22 +269,13 @@ function buildFacade(project: HouseProject, side: WallSide) {
   }
 
   // Daylight window of a stairwell that is not part of any upper-floor room
-  if (side === 'east' && twoStory) {
-    const f2 = getFloorRooms(project, 2);
+  if ((side === 'east' || side === 'west') && twoStory) {
     for (const st of project.staircases ?? []) {
-      const x1 = st.x + st.width;
-      const inside = [...f2, ...(project.voids ?? [])].some(
-        (r) =>
-          r.x <= st.x + 0.1 &&
-          r.x + r.width >= x1 - 0.1 &&
-          r.y <= st.y + 0.1 &&
-          r.y + r.depth >= st.y + st.depth - 0.1
-      );
-      if (inside || Math.abs(x1 - getBounds(shell).maxX) > 0.15) continue;
+      if (!getStairwellWalls(project, st).includes(side)) continue;
       const w = Math.min(1.2, st.depth - 0.8);
       const c = st.y + st.depth / 2;
       parts.push({
-        near: nearness(x1) + 0.01,
+        near: nearness(side === 'east' ? st.x + st.width : st.x) + 0.01,
         el: rect(st.id, c - w / 2, c + w / 2, f2Base + 0.83, f2Base + 2.21, {
           fill: GLASS,
           stroke: trim,
