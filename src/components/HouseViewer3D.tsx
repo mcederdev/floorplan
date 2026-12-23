@@ -30,6 +30,7 @@ import {
   getChimney,
   getDiningSet,
   getGlassPanels,
+  getGlassPillars,
   getPocketDepth,
   getPocketSpan,
   getVoidWindows,
@@ -2802,17 +2803,25 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         const fireWallH = fireWallY1 - fireWallY0;
         const panelT = 0.05;
         const fireWallMat = new THREE.MeshStandardMaterial({ color: 0xa8a49c, roughness: 0.92 });
+        // In front of a wall pocket the panel ends where the pocket does, at the ceiling
+        const atPocket =
+          fp.floor === 1 &&
+          (project.glassWalls ?? []).some((w) => {
+            const [p0, p1] = getPocketSpan(w);
+            return fp.x < p1 && fp.x + fp.width > p0 && Math.abs(Math.abs(cornerY - w.y) - getPocketDepth(w)) < 0.1;
+          });
+        const panelXH = atPocket ? Math.min(fireWallH, plinthH + ceilingH - fireWallY0) : fireWallH;
         const panelX = new THREE.Mesh(
-          new THREE.BoxGeometry(fp.width, fireWallH, panelT),
+          new THREE.BoxGeometry(fp.width, Math.max(0.01, panelXH), panelT),
           fireWallMat
         );
-        panelX.position.set(fp.x + fp.width / 2, fireWallY0 + fireWallH / 2, cornerY + (dirY * panelT) / 2);
+        panelX.position.set(fp.x + fp.width / 2, fireWallY0 + panelXH / 2, cornerY + (dirY * panelT) / 2);
         const panelZ = new THREE.Mesh(
           new THREE.BoxGeometry(panelT, fireWallH, fp.depth),
           fireWallMat
         );
         panelZ.position.set(cornerX + (dirX * panelT) / 2, fireWallY0 + fireWallH / 2, fp.y + fp.depth / 2);
-        for (const panel of storyFilter === 2 && lowRoof ? [] : [panelX, panelZ]) {
+        for (const panel of storyFilter === 2 && lowRoof ? [] : panelXH > 0 ? [panelX, panelZ] : [panelZ]) {
           panel.receiveShadow = true;
           stoveGroup.add(panel);
         }
@@ -2948,10 +2957,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           const [p0, p1] = getPocketSpan(w);
           const inner = wallThick / 2;
           const pocket = new THREE.Mesh(
-            new THREE.BoxGeometry(p1 - p0, ceilingH, depth),
+            new THREE.BoxGeometry(p1 - p0 + 0.02, ceilingH, depth),
             intWallMat
           );
-          pocket.position.set((p0 + p1) / 2, plinthH + ceilingH / 2, w.y + (inward * depth) / 2 + inward * 0.02);
+          // Reaches just past the end of the facade, whose dark edge would otherwise flicker through
+          pocket.position.set((p0 + p1) / 2 + (w.pocket === 'west' ? 0.01 : -0.01), plinthH + ceilingH / 2, w.y + (inward * depth) / 2 + inward * 0.02);
           pocket.receiveShadow = true;
           houseGroup.add(pocket);
           // Recessed track in the floor and a lintel over the panels
@@ -2988,6 +2998,32 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             return group;
           });
           glassPanelsRef.current.push({ wall: w, panels });
+        }
+        for (const p of getGlassPillars(project)) {
+          const inward = p.facing === 'north' ? 1 : -1;
+          // From just outside the facade to the inside of the lintel, so both halves meet it
+          const outer = wallThick / 2 + 0.03;
+          const pillar = new THREE.Mesh(
+            new THREE.BoxGeometry(p.width + 0.01, GLASS_WALL_H + 0.02, p.depth + outer + 0.01),
+            trimMat
+          );
+          pillar.position.set(
+            p.x + p.width / 2,
+            plinthH + GLASS_WALL_H / 2 + 0.01,
+            p.y + (inward * (p.depth + 0.01 - outer)) / 2
+          );
+          pillar.castShadow = true;
+          houseGroup.add(pillar);
+          const above = new THREE.Mesh(
+            new THREE.BoxGeometry(p.width, ceilingH - GLASS_WALL_H, p.depth - wallThick / 2),
+            intWallMat
+          );
+          above.position.set(
+            p.x + p.width / 2,
+            plinthH + (ceilingH + GLASS_WALL_H) / 2,
+            p.y + (inward * (p.depth + wallThick / 2)) / 2
+          );
+          houseGroup.add(above);
         }
       }
 
@@ -3105,7 +3141,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
     const livingRoom = project.rooms.find((r) => r.floor === 1 && r.type === 'living');
     const mediaWall = project.mediaWalls?.find((m) => m.floor === 1);
-    const glassWall = project.glassWalls?.[0];
+    // Glass walls side by side are looked at as one
+    const firstGlass = project.glassWalls?.[0];
+    const glassRow = (project.glassWalls ?? []).filter((w) => w.y === firstGlass?.y);
+    const glassX = Math.min(...glassRow.map((w) => w.x));
+    const glassWall = firstGlass && {
+      y: firstGlass.y,
+      facing: firstGlass.facing,
+      x: glassX,
+      width: Math.max(...glassRow.map((w) => w.x + w.width)) - glassX,
+    };
     const upperVoid = twoStory ? project.voids?.[0] : undefined;
 
     const entrySide = project.rooms
