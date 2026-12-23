@@ -1,0 +1,3036 @@
+import React, {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  forwardRef,
+} from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  FACADE_META,
+  ROOF_TYPE_LABELS,
+  type CameraPreset,
+  type FacadeMaterial,
+  type HouseProject,
+  type RoofType,
+  type SunPreset,
+} from '../types/architecture';
+import {
+  getBounds,
+  getFireplaceShape,
+  getFloorRooms,
+  getOpeningWorldSegment,
+  getRoofWings,
+  hasSecondFloor,
+  isExteriorSide,
+} from '../utils/geometry';
+import {
+  createDeckTexture,
+  createFacadeTexture,
+  createFloorTexture,
+  createGrassTexture,
+  createRoofTexture,
+} from '../utils/textures3d';
+
+export interface HouseViewer3DHandle {
+  captureSnapshot: () => string | null;
+}
+
+interface HouseViewer3DProps {
+  project: HouseProject;
+  onChangeFacade: (facade: FacadeMaterial) => void;
+  onChangeRoof: (roofType: RoofType) => void;
+}
+
+const SUN_CONFIG: Record<
+  SunPreset,
+  {
+    label: string;
+    sky: number;
+    fog: number;
+    sunColor: number;
+    sunIntensity: number;
+    sunPos: [number, number, number];
+    hemiSky: number;
+    hemiGround: number;
+    hemiIntensity: number;
+    interiorGlow: number;
+  }
+> = {
+  morning: {
+    label: 'Morgon',
+    sky: 0xdce6f0,
+    fog: 0xdce6f0,
+    sunColor: 0xffeed6,
+    sunIntensity: 2.2,
+    sunPos: [26, 16, -12],
+    hemiSky: 0xbdd4ee,
+    hemiGround: 0x7c8574,
+    hemiIntensity: 1.0,
+    interiorGlow: 0.15,
+  },
+  noon: {
+    label: 'Mittdag',
+    sky: 0xd6e4f2,
+    fog: 0xd6e4f2,
+    sunColor: 0xfffaf0,
+    sunIntensity: 2.5,
+    sunPos: [14, 30, 18],
+    hemiSky: 0xc5daf2,
+    hemiGround: 0x808a78,
+    hemiIntensity: 1.05,
+    interiorGlow: 0.05,
+  },
+  golden: {
+    label: 'Kvällssol',
+    sky: 0xe6d4c3,
+    fog: 0xe6d4c3,
+    sunColor: 0xffcf99,
+    sunIntensity: 2.6,
+    sunPos: [-28, 12, 18],
+    hemiSky: 0xd8c3b8,
+    hemiGround: 0x6f6e5c,
+    hemiIntensity: 0.9,
+    interiorGlow: 0.5,
+  },
+  dusk: {
+    label: 'Skymning',
+    sky: 0x3b495c,
+    fog: 0x3b495c,
+    sunColor: 0x9bb5d8,
+    sunIntensity: 0.9,
+    sunPos: [-18, 14, -22],
+    hemiSky: 0x5c7191,
+    hemiGround: 0x2c3330,
+    hemiIntensity: 0.65,
+    interiorGlow: 1.4,
+  },
+};
+
+function detectSoftwareGl(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function disposeGroup(group: THREE.Group) {
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!m) continue;
+      const std = m as THREE.MeshStandardMaterial;
+      std.map?.dispose?.();
+      std.dispose();
+    }
+  });
+  group.clear();
+}
+
+function buildBirchTree(scale = 1, seed = 1): THREE.Group {
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0xe6e4df,
+    roughness: 0.85,
+  });
+  const barkSpotMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3d3e,
+    roughness: 0.95,
+  });
+  const leafColor = seed % 2 === 0 ? 0x7b9862 : 0x8da66f;
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: leafColor,
+    roughness: 0.82,
+  });
+
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.09, 0.16, 2.8, 8),
+    trunkMat
+  );
+  trunk.position.y = 1.4;
+  trunk.castShadow = true;
+  g.add(trunk);
+
+  // Dark birch bands
+  for (let i = 0; i < 3; i++) {
+    const knot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.115 + (2 - i) * 0.012, 0.12 + (2 - i) * 0.012, 0.14, 8),
+      barkSpotMat
+    );
+    knot.position.y = 0.7 + i * 0.65;
+    g.add(knot);
+  }
+
+  // Multi-cluster foliage crown
+  const offsets: [number, number, number, number][] = [
+    [0, 3.55, 0, 1.35],
+    [0.65, 3.1, 0.4, 0.9],
+    [-0.6, 3.25, -0.35, 0.95],
+    [0.15, 4.35, -0.25, 0.85],
+  ];
+  for (const [ox, oy, oz, r] of offsets) {
+    const cluster = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leafMat);
+    cluster.position.set(ox, oy, oz);
+    cluster.scale.set(1, 0.92, 1);
+    cluster.castShadow = true;
+    cluster.receiveShadow = true;
+    g.add(cluster);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function buildPineTree(scale = 1, seed = 1): THREE.Group {
+  const g = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x5c4632,
+    roughness: 0.92,
+  });
+  const needleMat = new THREE.MeshStandardMaterial({
+    color: seed % 2 === 0 ? 0x3b5842 : 0x43624a,
+    roughness: 0.88,
+  });
+
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12, 0.22, 1.9, 8),
+    trunkMat
+  );
+  trunk.position.y = 0.95;
+  trunk.castShadow = true;
+  g.add(trunk);
+
+  const tiers: [number, number, number][] = [
+    [1.8, 2.5, 2.4],
+    [1.4, 2.2, 3.65],
+    [0.95, 1.9, 4.75],
+  ];
+  for (const [rad, h, y] of tiers) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, h, 8), needleMat);
+    cone.position.y = y;
+    cone.castShadow = true;
+    cone.receiveShadow = true;
+    g.add(cone);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+// Module-level scratch vectors to avoid GC in animation/render transitions
+const _camTargetPos = new THREE.Vector3();
+const _camTargetLook = new THREE.Vector3();
+
+export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>(
+  function HouseViewer3D({ project, onChangeFacade, onChangeRoof }, ref) {
+    const mountRef = useRef<HTMLDivElement | null>(null);
+    const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+    const sceneRef = useRef<THREE.Scene | null>(null);
+    const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+    const controlsRef = useRef<OrbitControls | null>(null);
+    const houseGroupRef = useRef<THREE.Group | null>(null);
+    const roofGroupRef = useRef<THREE.Group | null>(null);
+    const floor2GroupRef = useRef<THREE.Group | null>(null);
+    const envTreesGroupRef = useRef<THREE.Group | null>(null);
+    const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+    const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+    const windowGlowMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+    const requestRenderRef = useRef<() => void>(() => {});
+    const isSoftwareGlRef = useRef(false);
+    const cameraTransitionRef = useRef<{ active: boolean }>({ active: false });
+    const hasCenteredRef = useRef(false);
+    const cutawayTargetRef = useRef(0);
+    const cutawayCurrentRef = useRef(0);
+    const boundsCenterRef = useRef<{ cx: number; cz: number; size: number }>({
+      cx: 8,
+      cz: 5,
+      size: 16,
+    });
+
+    const [sunPreset, setSunPreset] = useState<SunPreset>('noon');
+    const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
+    const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
+    const [showRoof, setShowRoof] = useState(true);
+    const showRoofRef = useRef(true);
+    const [dockCollapsed, setDockCollapsed] = useState(false);
+    const [contextLost, setContextLost] = useState(false);
+
+    const twoStory = hasSecondFloor(project);
+
+    useImperativeHandle(ref, () => ({
+      captureSnapshot: () => {
+        const renderer = rendererRef.current;
+        const scene = sceneRef.current;
+        const camera = cameraRef.current;
+        if (!renderer || !scene || !camera) return null;
+        renderer.render(scene, camera);
+        return renderer.domElement.toDataURL('image/png');
+      },
+    }));
+
+    // 1. Initialize WebGL scene once
+    useEffect(() => {
+      const container = mountRef.current;
+      if (!container) return;
+
+      const isSoftwareGl = detectSoftwareGl();
+      isSoftwareGlRef.current = isSoftwareGl;
+
+      const scene = new THREE.Scene();
+      const sunInit = SUN_CONFIG.noon;
+      scene.background = new THREE.Color(sunInit.sky);
+      scene.fog = new THREE.Fog(sunInit.fog, 42, 115);
+
+      const width = container.clientWidth || 800;
+      const height = container.clientHeight || 560;
+
+      const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 220);
+      camera.position.set(22, 15, 24);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(width, height);
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      container.appendChild(renderer.domElement);
+
+      // Studio environment reflections (PMREM)
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmrem.dispose();
+
+      // Lighting rig
+      const hemi = new THREE.HemisphereLight(
+        sunInit.hemiSky,
+        sunInit.hemiGround,
+        sunInit.hemiIntensity
+      );
+      hemi.position.set(0, 40, 0);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(sunInit.sunColor, sunInit.sunIntensity);
+      keyLight.position.set(...sunInit.sunPos);
+      keyLight.castShadow = !isSoftwareGl;
+      keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 90;
+      const d = 24;
+      keyLight.shadow.camera.left = -d;
+      keyLight.shadow.camera.right = d;
+      keyLight.shadow.camera.top = d;
+      keyLight.shadow.camera.bottom = -d;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.03;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0xd2e2f7, 0.5);
+      rimLight.position.set(-20, 12, -24);
+      scene.add(rimLight);
+
+      // Continuous lawn ground plane fading to horizon fog
+      const grassTex = createGrassTexture(renderer.capabilities.getMaxAnisotropy());
+      const groundMat = new THREE.MeshStandardMaterial({
+        map: grassTex,
+        roughness: 0.94,
+        metalness: 0.0,
+      });
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(115, 64), groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.02;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Subtle architectural contact shadow plane under house area
+      const houseGroup = new THREE.Group();
+      scene.add(houseGroup);
+      const envTreesGroup = new THREE.Group();
+      scene.add(envTreesGroup);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = !isSoftwareGl;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI / 2 - 0.06;
+      controls.minDistance = 8;
+      controls.maxDistance = 68;
+      controls.target.set(8, 1.5, 5);
+
+      sceneRef.current = scene;
+      cameraRef.current = camera;
+      rendererRef.current = renderer;
+      controlsRef.current = controls;
+      houseGroupRef.current = houseGroup;
+      envTreesGroupRef.current = envTreesGroup;
+      keyLightRef.current = keyLight;
+      hemiLightRef.current = hemi;
+
+      let frameId = 0;
+      let renderBusy = false;
+      let renderDirty = false;
+      let disposed = false;
+
+      const afterDraw = (cb: () => void) => {
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+        gl.flush();
+        if (!sync) {
+          frameId = window.setTimeout(cb, 80);
+          return;
+        }
+        const poll = () => {
+          if (disposed) return;
+          const status = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (status === gl.UNSIGNALED) {
+            frameId = window.setTimeout(poll, 5);
+          } else {
+            gl.deleteSync(sync);
+            frameId = window.setTimeout(cb, 80);
+          }
+        };
+        frameId = window.setTimeout(poll, 5);
+      };
+
+      const requestRender = () => {
+        if (disposed) return;
+        if (renderBusy) {
+          renderDirty = true;
+          return;
+        }
+        renderBusy = true;
+        frameId = requestAnimationFrame(() => {
+          if (disposed) return;
+          renderDirty = false;
+
+          // Smooth roof cutaway damping
+          const diffCut = cutawayTargetRef.current - cutawayCurrentRef.current;
+          if (Math.abs(diffCut) > 0.005) {
+            cutawayCurrentRef.current = THREE.MathUtils.lerp(
+              cutawayCurrentRef.current,
+              cutawayTargetRef.current,
+              isSoftwareGl ? 1 : 0.14
+            );
+            if (roofGroupRef.current) {
+              roofGroupRef.current.position.y = cutawayCurrentRef.current * 5.2;
+              roofGroupRef.current.visible =
+                showRoofRef.current && cutawayCurrentRef.current < 0.96;
+            }
+            renderDirty = true;
+          } else {
+            cutawayCurrentRef.current = cutawayTargetRef.current;
+            if (roofGroupRef.current) {
+              roofGroupRef.current.position.y = cutawayCurrentRef.current * 5.2;
+              roofGroupRef.current.visible =
+                showRoofRef.current && cutawayCurrentRef.current < 0.96;
+            }
+          }
+
+          // Smooth camera preset transition
+          if (cameraTransitionRef.current.active) {
+            const distP = camera.position.distanceTo(_camTargetPos);
+            const distT = controls.target.distanceTo(_camTargetLook);
+            if (distP > 0.12 || distT > 0.08) {
+              const alpha = isSoftwareGl ? 1 : 0.12;
+              camera.position.lerp(_camTargetPos, alpha);
+              controls.target.lerp(_camTargetLook, alpha);
+              renderDirty = true;
+            } else {
+              camera.position.copy(_camTargetPos);
+              controls.target.copy(_camTargetLook);
+              cameraTransitionRef.current.active = false;
+            }
+          }
+
+          controls.update();
+          renderer.render(scene, camera);
+
+          const done = () => {
+            renderBusy = false;
+            if (renderDirty && !disposed) requestRender();
+          };
+          if (isSoftwareGl) afterDraw(done);
+          else done();
+        });
+      };
+
+      requestRenderRef.current = requestRender;
+
+      controls.addEventListener('start', () => {
+        cameraTransitionRef.current.active = false;
+      });
+      controls.addEventListener('change', () => requestRender());
+
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+      };
+      const handleContextRestored = () => {
+        setContextLost(false);
+        requestRender();
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
+      const handleResize = () => {
+        if (!container || disposed) return;
+        const w = container.clientWidth || 800;
+        const h = container.clientHeight || 560;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        requestRender();
+      };
+      const ro = new ResizeObserver(handleResize);
+      ro.observe(container);
+
+      if (!isSoftwareGl) {
+        renderer.compile(scene, camera);
+      }
+
+      requestRender();
+
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+        ro.disconnect();
+        controls.dispose();
+        renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+        renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+        if (houseGroupRef.current) disposeGroup(houseGroupRef.current);
+        if (envTreesGroupRef.current) disposeGroup(envTreesGroupRef.current);
+        groundMat.map?.dispose();
+        groundMat.dispose();
+        ground.geometry.dispose();
+        envTex.dispose();
+        renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
+      };
+    }, []);
+
+    // 2. Rebuild house 3D geometry whenever project or story filter changes
+    useEffect(() => {
+      const renderer = rendererRef.current;
+      const houseGroup = houseGroupRef.current;
+      const treesGroup = envTreesGroupRef.current;
+      const controls = controlsRef.current;
+      const camera = cameraRef.current;
+      if (!renderer || !houseGroup || !treesGroup || !controls || !camera) return;
+
+      disposeGroup(houseGroup);
+      disposeGroup(treesGroup);
+      windowGlowMatsRef.current = [];
+
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const facadeTex = createFacadeTexture(project.facadeMaterial, maxAniso);
+      const roofTex = createRoofTexture(project.roofColor, maxAniso);
+      const deckTex = createDeckTexture(maxAniso);
+
+      const extWallMat = new THREE.MeshStandardMaterial({
+        map: facadeTex,
+        roughness: project.facadeMaterial === 'plaster' ? 0.92 : 0.78,
+        metalness: 0.02,
+      });
+      const intWallMat = new THREE.MeshStandardMaterial({
+        color: 0xf0eee9,
+        roughness: 0.9,
+      });
+      const plinthMat = new THREE.MeshStandardMaterial({
+        color: 0x9ca1a7,
+        roughness: 0.92,
+      });
+      const trimMat = new THREE.MeshStandardMaterial({
+        color: project.trimColor,
+        roughness: 0.65,
+        metalness: 0.08,
+      });
+      const roofMat = new THREE.MeshStandardMaterial({
+        map: roofTex,
+        roughness: 0.45,
+        metalness: 0.42,
+      });
+      const deckMat = new THREE.MeshStandardMaterial({
+        map: deckTex,
+        roughness: 0.85,
+      });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xaecae0,
+        metalness: 0.08,
+        roughness: 0.12,
+        transparent: true,
+        opacity: 0.62,
+        emissive: 0xffd599,
+        emissiveIntensity: SUN_CONFIG[sunPreset].interiorGlow,
+      });
+      windowGlowMatsRef.current.push(glassMat);
+
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: 0x3b4048,
+        roughness: 0.52,
+        metalness: 0.18,
+      });
+      const furnitureMat = new THREE.MeshStandardMaterial({
+        color: 0xd8d3ca,
+        roughness: 0.86,
+      });
+      const accentFurnMat = new THREE.MeshStandardMaterial({
+        color: 0x6f7c8a,
+        roughness: 0.88,
+      });
+      const woodFurnMat = new THREE.MeshStandardMaterial({
+        color: 0xa6825b,
+        roughness: 0.72,
+      });
+      const intCasingMat = new THREE.MeshStandardMaterial({
+        color: 0xe6e2da,
+        roughness: 0.65,
+      });
+      const innerDoorLeafMat = new THREE.MeshStandardMaterial({
+        color: 0xcab89e,
+        roughness: 0.58,
+      });
+      const frontDoorWoodMat = new THREE.MeshStandardMaterial({
+        color: 0x8f6b48,
+        roughness: 0.52,
+      });
+      const handleMat = new THREE.MeshStandardMaterial({
+        color: 0xcab082,
+        metalness: 0.85,
+        roughness: 0.26,
+      });
+      const porcelainMat = new THREE.MeshStandardMaterial({
+        color: 0xf4f5f6,
+        roughness: 0.25,
+      });
+      const applianceMat = new THREE.MeshStandardMaterial({
+        color: 0xedeff2,
+        roughness: 0.35,
+      });
+
+      const floorMats: Record<string, THREE.MeshStandardMaterial> = {};
+      const getFloorMat = (finish: HouseProject['rooms'][number]['floorFinish']) => {
+        if (!floorMats[finish]) {
+          floorMats[finish] = new THREE.MeshStandardMaterial({
+            map: createFloorTexture(finish, maxAniso),
+            roughness: finish === 'tile' || finish === 'stone' ? 0.55 : 0.75,
+          });
+        }
+        return floorMats[finish];
+      };
+
+      const f1Rooms = getFloorRooms(project, 1);
+      const f2Rooms = getFloorRooms(project, 2);
+      const allBounds = getBounds(f1Rooms, project.terraces);
+      const houseBounds = getBounds(f1Rooms);
+      const cx = (houseBounds.minX + houseBounds.maxX) / 2;
+      const cz = (houseBounds.minY + houseBounds.maxY) / 2;
+      const houseSpan = Math.max(allBounds.width, allBounds.depth);
+      boundsCenterRef.current = { cx, cz, size: houseSpan };
+
+      const plinthH = 0.38;
+      const wallThick = 0.24;
+      const innerThick = 0.12;
+      const floorSlabH = 0.26;
+      const ceilingH = project.ceilingHeight;
+
+      const railMat = new THREE.MeshPhysicalMaterial({
+        color: 0xc2d8e8,
+        roughness: 0.1,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.42,
+      });
+
+      const buildFloor = (rooms: HouseProject['rooms'], baseY: number, target: THREE.Group) => {
+        for (const room of rooms) {
+          // Floor slab + interior finish
+          const slabGeo = new THREE.BoxGeometry(room.width, plinthH, room.depth);
+          const slabY = baseY === plinthH ? plinthH / 2 : baseY - floorSlabH / 2;
+          const slab = new THREE.Mesh(
+            new THREE.BoxGeometry(
+              room.width,
+              baseY === plinthH ? plinthH : floorSlabH,
+              room.depth
+            ),
+            plinthMat
+          );
+          slab.position.set(room.x + room.width / 2, slabY, room.y + room.depth / 2);
+          slab.castShadow = true;
+          slab.receiveShadow = true;
+          target.add(slab);
+          slabGeo.dispose();
+
+          // Floor top surface slightly offset on Y to prevent Z-fighting
+          const fSurf = new THREE.Mesh(
+            new THREE.PlaneGeometry(room.width - 0.08, room.depth - 0.08),
+            getFloorMat(room.floorFinish)
+          );
+          fSurf.rotation.x = -Math.PI / 2;
+          fSurf.position.set(room.x + room.width / 2, baseY + 0.025, room.y + room.depth / 2);
+          fSurf.receiveShadow = true;
+          target.add(fSurf);
+
+          // Interior furniture & fixtures positioned clear of doors & windows
+          if (room.type === 'living') {
+            const isMainLiving = room.width >= 4.8 && room.depth >= 5.5;
+            const sofaX = isMainLiving ? room.x + 1.5 : room.x + room.width / 2;
+            const sofaZ = isMainLiving ? room.y + room.depth * 0.72 : room.y + room.depth * 0.54;
+            const sofa = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.min(2.4, room.width * 0.5), 0.72, 0.9),
+              accentFurnMat
+            );
+            sofa.position.set(sofaX, baseY + 0.38, sofaZ);
+            sofa.castShadow = true;
+            target.add(sofa);
+            const table = new THREE.Mesh(
+              new THREE.BoxGeometry(1.1, 0.42, 0.6),
+              woodFurnMat
+            );
+            table.position.set(sofaX, baseY + 0.23, sofaZ - 0.95);
+            target.add(table);
+          } else if (room.type === 'master') {
+            // King bed against serene west wall clear of west window & SE corner door
+            const bedZ = room.y + room.depth - 1.55;
+            const bed = new THREE.Mesh(
+              new THREE.BoxGeometry(2.0, 0.52, 1.85),
+              furnitureMat
+            );
+            bed.position.set(room.x + 1.15, baseY + 0.28, bedZ);
+            bed.castShadow = true;
+            target.add(bed);
+            const headboard = new THREE.Mesh(
+              new THREE.BoxGeometry(0.12, 1.08, 1.95),
+              woodFurnMat
+            );
+            headboard.position.set(room.x + 0.16, baseY + 0.56, bedZ);
+            target.add(headboard);
+            for (const nz of [bedZ - 1.12, bedZ + 1.12]) {
+              const ns = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 0.48, 0.36),
+                woodFurnMat
+              );
+              ns.position.set(room.x + 0.35, baseY + 0.26, nz);
+              target.add(ns);
+            }
+            if (room.depth > 4.2) {
+              const chair = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.36, 0.34, 0.58, 14),
+                accentFurnMat
+              );
+              chair.position.set(room.x + room.width - 0.85, baseY + 0.32, room.y + 0.85);
+              target.add(chair);
+            }
+          } else if (room.type === 'bedroom') {
+            const hasNorthDoor = room.openings.some((o) => o.side === 'north' && o.type === 'door');
+            const hasNorthWin = room.openings.some((o) => o.side === 'north' && o.type === 'window');
+            const hasEastWin = room.openings.some((o) => o.side === 'east' && o.type === 'window');
+            if ((hasNorthDoor && hasEastWin) || (!hasNorthDoor && hasNorthWin)) {
+              const bed = new THREE.Mesh(
+                new THREE.BoxGeometry(2.0, 0.52, 1.2),
+                furnitureMat
+              );
+              bed.position.set(room.x + 1.15, baseY + 0.28, room.y + room.depth - 0.78);
+              bed.castShadow = true;
+              target.add(bed);
+            } else if (!hasNorthDoor && !hasNorthWin) {
+              const bed = new THREE.Mesh(
+                new THREE.BoxGeometry(2.0, 0.52, 1.2),
+                furnitureMat
+              );
+              bed.position.set(room.x + 1.15, baseY + 0.28, room.y + 0.78);
+              bed.castShadow = true;
+              target.add(bed);
+            } else {
+              const bed = new THREE.Mesh(
+                new THREE.BoxGeometry(1.2, 0.52, Math.min(1.95, room.depth * 0.62)),
+                furnitureMat
+              );
+              bed.position.set(room.x + room.width - 0.85, baseY + 0.28, room.y + room.depth - 1.08);
+              bed.castShadow = true;
+              target.add(bed);
+            }
+          } else if (room.type === 'kitchen') {
+            // South-wall kitchen cabinetry so north sliding door stays 100% open!
+            const counter = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.max(1.2, room.width - 0.6), 0.9, 0.65),
+              furnitureMat
+            );
+            counter.position.set(room.x + room.width / 2, baseY + 0.47, room.y + room.depth - 0.45);
+            counter.castShadow = true;
+            target.add(counter);
+            if (room.depth > 3.5) {
+              const island = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.min(2.6, room.width * 0.56), 0.9, 0.9),
+                woodFurnMat
+              );
+              island.position.set(room.x + room.width / 2, baseY + 0.47, room.y + room.depth - 2.25);
+              island.castShadow = true;
+              target.add(island);
+            }
+          } else if (room.type === 'sauna') {
+            // Warm aspen benches along south wall facing north glass window
+            const upperBench = new THREE.Mesh(
+              new THREE.BoxGeometry(room.width - 0.3, 0.12, 0.55),
+              woodFurnMat
+            );
+            upperBench.position.set(room.x + room.width / 2, baseY + 0.95, room.y + room.depth - 0.42);
+            target.add(upperBench);
+            const lowerBench = new THREE.Mesh(
+              new THREE.BoxGeometry(room.width - 0.3, 0.12, 0.48),
+              woodFurnMat
+            );
+            lowerBench.position.set(room.x + room.width / 2, baseY + 0.52, room.y + room.depth - 0.85);
+            target.add(lowerBench);
+            const stove = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.24, 0.24, 0.85, 16),
+              trimMat
+            );
+            stove.position.set(room.x + room.width - 0.45, baseY + 0.44, room.y + 0.48);
+            target.add(stove);
+          } else if (room.type === 'storage' && room.name.toLowerCase().includes('walk-in')) {
+            const isVertical = room.depth > room.width;
+            if (isVertical) {
+              // West wall wardrobe split cleanly around west daylight window
+              const wTop = new THREE.Mesh(
+                new THREE.BoxGeometry(0.56, 2.2, room.depth * 0.33),
+                furnitureMat
+              );
+              wTop.position.set(room.x + 0.34, baseY + 1.12, room.y + room.depth * 0.19);
+              target.add(wTop);
+              const wBot = new THREE.Mesh(
+                new THREE.BoxGeometry(0.56, 2.2, room.depth * 0.3),
+                furnitureMat
+              );
+              wBot.position.set(room.x + 0.34, baseY + 1.12, room.y + room.depth * 0.8);
+              target.add(wBot);
+              // Continuous east wall wardrobe stopping cleanly south of Master corner door
+              const eBank = new THREE.Mesh(
+                new THREE.BoxGeometry(0.56, 2.2, room.depth * 0.64),
+                furnitureMat
+              );
+              eBank.position.set(room.x + room.width - 0.34, baseY + 1.12, room.y + room.depth * 0.63);
+              target.add(eBank);
+              // Cozy dressing pouf near south window
+              const pouf = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.28, 0.28, 0.42, 16),
+                accentFurnMat
+              );
+              pouf.position.set(room.x + room.width * 0.5, baseY + 0.23, room.y + room.depth - 0.85);
+              target.add(pouf);
+            } else {
+              for (const sideX of [room.x + 0.9, room.x + room.width - 0.9]) {
+                const ward = new THREE.Mesh(
+                  new THREE.BoxGeometry(1.5, 2.2, room.depth - 0.3),
+                  furnitureMat
+                );
+                ward.position.set(sideX, baseY + 1.12, room.y + room.depth / 2);
+                target.add(ward);
+              }
+            }
+          } else if (room.type === 'bathroom' || room.type === 'wc') {
+            const hasNorthSlide =
+              room.type === 'bathroom' &&
+              room.openings.some((o) => o.side === 'north' && o.type === 'sliding-door');
+            if (hasNorthSlide) {
+              // Spa master bath: walk-in glass shower NE, double vanity SW, WC SE
+              const vanity = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.min(1.55, room.width * 0.38), 0.84, 0.48),
+                furnitureMat
+              );
+              vanity.position.set(room.x + 0.95, baseY + 0.44, room.y + room.depth - 0.38);
+              target.add(vanity);
+              const wcBowl = new THREE.Mesh(
+                new THREE.BoxGeometry(0.38, 0.44, 0.55),
+                porcelainMat
+              );
+              wcBowl.position.set(room.x + room.width * 0.68, baseY + 0.24, room.y + room.depth - 0.46);
+              target.add(wcBowl);
+              const showerGlass = new THREE.Mesh(
+                new THREE.BoxGeometry(0.04, 2.05, 0.94),
+                railMat
+              );
+              showerGlass.position.set(room.x + room.width - 0.96, baseY + 1.03, room.y + 0.52);
+              target.add(showerGlass);
+            } else {
+              const vanity = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.min(1.0, room.width * 0.4), 0.82, 0.46),
+                furnitureMat
+              );
+              vanity.position.set(room.x + room.width / 2, baseY + 0.43, room.y + room.depth - 0.38);
+              target.add(vanity);
+              const wcBowl = new THREE.Mesh(
+                new THREE.BoxGeometry(0.38, 0.44, 0.55),
+                porcelainMat
+              );
+              wcBowl.position.set(room.x + room.width - 0.42, baseY + 0.24, room.y + room.depth - 0.45);
+              target.add(wcBowl);
+              if (room.type === 'bathroom') {
+                const showerGlass = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.04, 2.0, 0.88),
+                  railMat
+                );
+                showerGlass.position.set(room.x + 0.92, baseY + 1.0, room.y + room.depth - 0.56);
+                target.add(showerGlass);
+              }
+            }
+          } else if (room.type === 'laundry') {
+            for (const ox of [0.48, 1.14]) {
+              const app = new THREE.Mesh(
+                new THREE.BoxGeometry(0.6, 0.88, 0.6),
+                applianceMat
+              );
+              app.position.set(room.x + ox, baseY + 0.46, room.y + 0.44);
+              target.add(app);
+            }
+            const techCabinet = new THREE.Mesh(
+              new THREE.BoxGeometry(0.65, 1.95, 0.62),
+              trimMat
+            );
+            techCabinet.position.set(room.x + 2.35, baseY + 0.99, room.y + 0.44);
+            target.add(techCabinet);
+          } else if (room.type === 'dining') {
+            const dtable = new THREE.Mesh(
+              new THREE.BoxGeometry(Math.min(2.0, room.width * 0.6), 0.76, 0.95),
+              woodFurnMat
+            );
+            dtable.position.set(room.x + room.width / 2, baseY + 0.4, room.y + room.depth / 2);
+            target.add(dtable);
+          } else if (room.type === 'office') {
+            if (room.width >= 4.5) {
+              const bookColors = [0x274c77, 0x8c2f26, 0x5c7c57, 0xd8c8ae, 0x3b4048, 0xb88b5a];
+              const bookMats = bookColors.map(
+                (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 })
+              );
+              const shelfMat = woodFurnMat;
+
+              // West wall full-height library bookcase + colorful book rows
+              const wShelf = new THREE.Mesh(
+                new THREE.BoxGeometry(0.36, 2.25, room.depth - 0.2),
+                shelfMat
+              );
+              wShelf.position.set(room.x + 0.24, baseY + 1.13, room.y + room.depth / 2);
+              wShelf.castShadow = true;
+              target.add(wShelf);
+              for (let s = 0; s < 4; s++) {
+                const rowY = baseY + 0.55 + s * 0.44;
+                for (let b = 0; b < 5; b++) {
+                  const book = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.26, 0.28),
+                    bookMats[(s * 5 + b) % bookMats.length]
+                  );
+                  book.position.set(
+                    room.x + 0.34,
+                    rowY,
+                    room.y + 0.34 + b * 0.38
+                  );
+                  target.add(book);
+                }
+              }
+
+              // North wall library bookcase (east of door, scales cleanly with room width)
+              const nStartX = Math.min(room.width - 1.2, 2.5);
+              const nStart = room.x + nStartX;
+              const nLen = Math.max(1.1, room.width - nStartX - 0.15);
+              const nShelf = new THREE.Mesh(
+                new THREE.BoxGeometry(nLen, 2.25, 0.36),
+                shelfMat
+              );
+              nShelf.position.set(nStart + nLen / 2, baseY + 1.13, room.y + 0.24);
+              nShelf.castShadow = true;
+              target.add(nShelf);
+              for (let s = 0; s < 4; s++) {
+                const rowY = baseY + 0.55 + s * 0.44;
+                const count = Math.max(4, Math.floor(nLen / 0.46));
+                for (let b = 0; b < count; b++) {
+                  const book = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.32, 0.26, 0.24),
+                    bookMats[(s * 7 + b + 2) % bookMats.length]
+                  );
+                  book.position.set(
+                    nStart + 0.25 + b * ((nLen - 0.5) / Math.max(1, count - 1)),
+                    rowY,
+                    room.y + 0.34
+                  );
+                  target.add(book);
+                }
+              }
+
+              // Cozy SW reading lounge: rug + 2 armchairs + round oak side table
+              const loungeW = Math.min(1.7, room.width * 0.32);
+              const loungeCx = room.x + 0.46 + loungeW / 2;
+              const rug = new THREE.Mesh(
+                new THREE.BoxGeometry(loungeW, 0.025, 0.96),
+                new THREE.MeshStandardMaterial({ color: 0xcfc8bc, roughness: 0.95 })
+              );
+              rug.position.set(loungeCx, baseY + 0.038, room.y + room.depth - 0.6);
+              target.add(rug);
+
+              const armOff = Math.min(0.48, loungeW * 0.29);
+              for (const cxOff of [loungeCx - armOff, loungeCx + armOff]) {
+                const seat = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.58, 0.42, 0.58),
+                  accentFurnMat
+                );
+                seat.position.set(cxOff, baseY + 0.24, room.y + room.depth - 0.58);
+                seat.castShadow = true;
+                target.add(seat);
+                const back = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.58, 0.38, 0.14),
+                  accentFurnMat
+                );
+                back.position.set(cxOff, baseY + 0.56, room.y + room.depth - 0.34);
+                target.add(back);
+              }
+              const sideTbl = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.2, 0.2, 0.46, 14),
+                woodFurnMat
+              );
+              sideTbl.position.set(loungeCx, baseY + 0.26, room.y + room.depth - 0.46);
+              target.add(sideTbl);
+
+              // Dual workstations along sunny south window wall scaled dynamically to room.width
+              const deskW = Math.min(1.48, (room.width - 2.46) / 2);
+              const dGap = 0.1;
+              const d1Cx = room.x + room.width - 0.12 - deskW / 2 - deskW - dGap;
+              const d2Cx = room.x + room.width - 0.12 - deskW / 2;
+              for (const dxPos of [d1Cx, d2Cx]) {
+                const desk = new THREE.Mesh(
+                  new THREE.BoxGeometry(deskW, 0.06, 0.6),
+                  woodFurnMat
+                );
+                desk.position.set(dxPos, baseY + 0.74, room.y + room.depth - 0.4);
+                desk.castShadow = true;
+                target.add(desk);
+                // Legs
+                for (const lx of [-(deskW / 2 - 0.08), deskW / 2 - 0.08]) {
+                  const leg = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.05, 0.72, 0.52),
+                    trimMat
+                  );
+                  leg.position.set(dxPos + lx, baseY + 0.38, room.y + room.depth - 0.4);
+                  target.add(leg);
+                }
+                // Sleek monitor
+                const monitor = new THREE.Mesh(
+                  new THREE.BoxGeometry(Math.min(0.56, deskW * 0.42), 0.34, 0.04),
+                  trimMat
+                );
+                monitor.position.set(dxPos, baseY + 0.99, room.y + room.depth - 0.2);
+                target.add(monitor);
+                // Ergonomic chair
+                const chair = new THREE.Mesh(
+                  new THREE.CylinderGeometry(0.24, 0.22, 0.48, 12),
+                  accentFurnMat
+                );
+                chair.position.set(dxPos, baseY + 0.26, room.y + room.depth - 0.92);
+                target.add(chair);
+              }
+            } else {
+              const desk = new THREE.Mesh(
+                new THREE.BoxGeometry(Math.min(1.6, room.width - 0.4), 0.74, 0.62),
+                woodFurnMat
+              );
+              desk.position.set(room.x + room.width / 2, baseY + 0.39, room.y + 0.45);
+              target.add(desk);
+            }
+          }
+
+          // Walls for all 4 sides
+          const sides: ('north' | 'south' | 'east' | 'west')[] = [
+            'north',
+            'south',
+            'east',
+            'west',
+          ];
+          for (const side of sides) {
+            if (room.openPlanSides?.includes(side)) {
+              continue;
+            }
+            const isOpenRailing = room.openSides?.includes(side);
+            if (isOpenRailing) {
+              const rH = 1.05;
+              const isHoriz = side === 'north' || side === 'south';
+              const spanLen = isHoriz ? room.width : room.depth;
+              const rx =
+                side === 'west'
+                  ? room.x + 0.05
+                  : side === 'east'
+                  ? room.x + room.width - 0.05
+                  : room.x + room.width / 2;
+              const rz =
+                side === 'north'
+                  ? room.y + 0.05
+                  : side === 'south'
+                  ? room.y + room.depth - 0.05
+                  : room.y + room.depth / 2;
+
+              const glassRail = new THREE.Mesh(
+                isHoriz
+                  ? new THREE.BoxGeometry(spanLen, rH, 0.04)
+                  : new THREE.BoxGeometry(0.04, rH, spanLen),
+                railMat
+              );
+              glassRail.position.set(rx, baseY + rH / 2, rz);
+              target.add(glassRail);
+
+              const topCap = new THREE.Mesh(
+                isHoriz
+                  ? new THREE.BoxGeometry(spanLen + 0.04, 0.06, 0.08)
+                  : new THREE.BoxGeometry(0.08, 0.06, spanLen + 0.04),
+                trimMat
+              );
+              topCap.position.set(rx, baseY + rH, rz);
+              target.add(topCap);
+
+              const postCount = Math.max(2, Math.round(spanLen / 2.1));
+              for (let p = 0; p <= postCount; p++) {
+                const t = p / postCount;
+                const post = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.06, rH, 0.06),
+                  trimMat
+                );
+                if (isHoriz) {
+                  post.position.set(room.x + t * room.width, baseY + rH / 2, rz);
+                } else {
+                  post.position.set(rx, baseY + rH / 2, room.y + t * room.depth);
+                }
+                target.add(post);
+              }
+              continue;
+            }
+
+            if (room.glassWallSides?.includes(side)) {
+              const isHorizGlass = side === 'north' || side === 'south';
+              const spanLen = isHorizGlass ? room.width : room.depth;
+              const sideDoors = room.openings
+                .filter((o) => o.side === side && o.type === 'door')
+                .sort((a, b) => a.offset - b.offset);
+              const wallC =
+                side === 'west'
+                  ? room.x
+                  : side === 'east'
+                  ? room.x + room.width
+                  : side === 'north'
+                  ? room.y
+                  : room.y + room.depth;
+              const startC = isHorizGlass ? room.x : room.y;
+
+              // Only draw physical geometry once when both adjacent rooms mark glassWallSides
+              const otherGlassShare = rooms.some(
+                (other) =>
+                  other.id !== room.id &&
+                  ((side === 'west' &&
+                    other.glassWallSides?.includes('east') &&
+                    Math.abs(other.x + other.width - wallC) < 0.08 &&
+                    other.y < room.y + room.depth - 0.05 &&
+                    other.y + other.depth > room.y + 0.05) ||
+                    (side === 'north' &&
+                      other.glassWallSides?.includes('south') &&
+                      Math.abs(other.y + other.depth - wallC) < 0.08 &&
+                      other.x < room.x + room.width - 0.05 &&
+                      other.x + other.width > room.x + 0.05))
+              );
+              if (otherGlassShare && sideDoors.length === 0) {
+                continue;
+              }
+
+              const saunaGlassMat = new THREE.MeshPhysicalMaterial({
+                color: 0xdff2fa,
+                roughness: 0.06,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.32,
+                depthWrite: false,
+              });
+              const frameH = 0.05;
+              const doorH = 2.12;
+              const placeAt = (mesh: THREE.Mesh, posAlong: number, yCenter: number) => {
+                mesh.position.set(
+                  isHorizGlass ? startC + posAlong : wallC,
+                  baseY + yCenter,
+                  isHorizGlass ? wallC : startC + posAlong
+                );
+                target.add(mesh);
+              };
+
+              // Perimeter top & bottom slim black aluminum U-channels
+              for (const yCh of [frameH / 2, ceilingH - frameH / 2]) {
+                const ch = new THREE.Mesh(
+                  isHorizGlass
+                    ? new THREE.BoxGeometry(spanLen, frameH, 0.055)
+                    : new THREE.BoxGeometry(0.055, frameH, spanLen),
+                  trimMat
+                );
+                placeAt(ch, spanLen / 2, yCh);
+              }
+              // Vertical perimeter end posts
+              for (const pEnd of [0.025, spanLen - 0.025]) {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, ceilingH, 0.05), trimMat);
+                placeAt(post, pEnd, ceilingH / 2);
+              }
+
+              // Split glass wall cleanly around any glass door opening(s)
+              let cur = 0;
+              for (const dp of sideDoors) {
+                const d0 = Math.max(0, dp.offset);
+                const d1 = Math.min(spanLen, dp.offset + dp.width);
+                if (d0 > cur + 0.04) {
+                  const pLen = d0 - cur;
+                  const glass = new THREE.Mesh(
+                    isHorizGlass
+                      ? new THREE.BoxGeometry(pLen, ceilingH - frameH * 2, 0.022)
+                      : new THREE.BoxGeometry(0.022, ceilingH - frameH * 2, pLen),
+                    saunaGlassMat
+                  );
+                  placeAt(glass, cur + pLen / 2, ceilingH / 2);
+                }
+
+                // Slim vertical jamb mullions flanking the frameless glass door
+                for (const jPos of [d0, d1]) {
+                  const jamb = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.048, ceilingH, 0.048),
+                    trimMat
+                  );
+                  placeAt(jamb, jPos, ceilingH / 2);
+                }
+                // Slim transom rail above glass door + fixed glass transom above
+                const transRail = new THREE.Mesh(
+                  isHorizGlass
+                    ? new THREE.BoxGeometry(d1 - d0, 0.042, 0.05)
+                    : new THREE.BoxGeometry(0.05, 0.042, d1 - d0),
+                  trimMat
+                );
+                placeAt(transRail, (d0 + d1) / 2, doorH + 0.02);
+                if (ceilingH - doorH > 0.14) {
+                  const tH = ceilingH - doorH - frameH - 0.04;
+                  const transom = new THREE.Mesh(
+                    isHorizGlass
+                      ? new THREE.BoxGeometry(d1 - d0 - 0.04, tH, 0.022)
+                      : new THREE.BoxGeometry(0.022, tH, d1 - d0 - 0.04),
+                    saunaGlassMat
+                  );
+                  placeAt(transom, (d0 + d1) / 2, doorH + 0.04 + tH / 2);
+                }
+
+                // Frameless hinged tempered glass sauna door leaf
+                const doorLen = Math.max(0.5, d1 - d0 - 0.06);
+                const doorLeaf = new THREE.Mesh(
+                  isHorizGlass
+                    ? new THREE.BoxGeometry(doorLen, doorH - 0.04, 0.024)
+                    : new THREE.BoxGeometry(0.024, doorH - 0.04, doorLen),
+                  saunaGlassMat
+                );
+                placeAt(doorLeaf, (d0 + d1) / 2, doorH / 2);
+
+                // Two crisp black hinges
+                for (const hy of [0.38, 1.72]) {
+                  const hinge = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.048, 0.075, 0.048),
+                    trimMat
+                  );
+                  placeAt(hinge, d0 + 0.03, hy);
+                }
+
+                // Signature Nordic vertical aspen wood pull handles on BOTH sides of sauna glass door
+                for (const sign of [-1, 1] as const) {
+                  const pull = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12),
+                    woodFurnMat
+                  );
+                  pull.position.set(
+                    isHorizGlass ? startC + d1 - 0.12 : wallC + sign * 0.055,
+                    baseY + 1.04,
+                    isHorizGlass ? wallC + sign * 0.055 : startC + d1 - 0.12
+                  );
+                  target.add(pull);
+                }
+
+                cur = d1;
+              }
+              if (spanLen > cur + 0.04) {
+                const pLen = spanLen - cur;
+                const glass = new THREE.Mesh(
+                  isHorizGlass
+                    ? new THREE.BoxGeometry(pLen, ceilingH - frameH * 2, 0.022)
+                    : new THREE.BoxGeometry(0.022, ceilingH - frameH * 2, pLen),
+                  saunaGlassMat
+                );
+                placeAt(glass, cur + pLen / 2, ceilingH / 2);
+              }
+              continue;
+            }
+
+            const isExt = isExteriorSide(room, side, rooms);
+            const thick = isExt ? wallThick : innerThick;
+            const mat = isExt ? extWallMat : intWallMat;
+            const wallLen = side === 'north' || side === 'south' ? room.width : room.depth;
+
+            // Detect any 'arch' openings along this exact wall line across BOTH adjacent rooms so wall splits cleanly!
+            const isHorizWall = side === 'north' || side === 'south';
+            const wallCoord =
+              side === 'west'
+                ? room.x
+                : side === 'east'
+                ? room.x + room.width
+                : side === 'north'
+                ? room.y
+                : room.y + room.depth;
+            const segStart = isHorizWall ? room.x : room.y;
+            const segEnd = segStart + wallLen;
+            const archH = 2.25;
+
+            const archCuts: [number, number][] = [];
+            for (const rr of rooms) {
+              for (const ao of rr.openings) {
+                if (ao.type !== 'arch') continue;
+                const aSeg = getOpeningWorldSegment(rr, ao);
+                if (aSeg.horizontal !== isHorizWall) continue;
+                const aCoord = isHorizWall ? aSeg.y1 : aSeg.x1;
+                if (Math.abs(aCoord - wallCoord) > 0.08) continue;
+                const a0 = Math.max(segStart, isHorizWall ? Math.min(aSeg.x1, aSeg.x2) : Math.min(aSeg.y1, aSeg.y2));
+                const a1 = Math.min(segEnd, isHorizWall ? Math.max(aSeg.x1, aSeg.x2) : Math.max(aSeg.y1, aSeg.y2));
+                if (a1 > a0 + 0.05) archCuts.push([a0, a1]);
+              }
+            }
+            archCuts.sort((a, b) => a[0] - b[0]);
+
+            const wx =
+              side === 'west'
+                ? room.x
+                : side === 'east'
+                ? room.x + room.width
+                : room.x + room.width / 2;
+            const wz =
+              side === 'north'
+                ? room.y
+                : side === 'south'
+                ? room.y + room.depth
+                : room.y + room.depth / 2;
+
+            if (archCuts.length === 0) {
+              const wMesh = new THREE.Mesh(
+                isHorizWall
+                  ? new THREE.BoxGeometry(wallLen + thick * 0.5, ceilingH, thick)
+                  : new THREE.BoxGeometry(thick, ceilingH, wallLen + thick * 0.5),
+                mat
+              );
+              wMesh.position.set(wx, baseY + ceilingH / 2, wz);
+              wMesh.castShadow = isExt;
+              wMesh.receiveShadow = true;
+              target.add(wMesh);
+            } else {
+              // Build solid wall piers on left/right of arch + solid header lintel above arch!
+              let cur = segStart;
+              const addWallBar = (p0: number, p1: number, y0: number, y1: number) => {
+                const len = p1 - p0;
+                const h = y1 - y0;
+                if (len <= 0.02 || h <= 0.02) return;
+                const mid = (p0 + p1) / 2;
+                const bar = new THREE.Mesh(
+                  isHorizWall
+                    ? new THREE.BoxGeometry(len, h, thick)
+                    : new THREE.BoxGeometry(thick, h, len),
+                  mat
+                );
+                bar.position.set(isHorizWall ? mid : wallCoord, baseY + y0 + h / 2, isHorizWall ? wallCoord : mid);
+                bar.receiveShadow = true;
+                target.add(bar);
+              };
+              for (const [a0, a1] of archCuts) {
+                addWallBar(cur, a0, 0, ceilingH);
+                addWallBar(a0, a1, archH, ceilingH);
+                cur = a1;
+              }
+              addWallBar(cur, segEnd, 0, ceilingH);
+            }
+
+            // Clad any exposed sub-segment of a partially-shared wall (e.g. projecting sauna/bath side wall) in exterior material
+            if (!isExt) {
+              const adjIntervals: [number, number][] = [];
+              for (const other of rooms) {
+                if (other.id === room.id) continue;
+                const oppCoord =
+                  side === 'west'
+                    ? other.x + other.width
+                    : side === 'east'
+                    ? other.x
+                    : side === 'north'
+                    ? other.y + other.depth
+                    : other.y;
+                if (Math.abs(oppCoord - wallCoord) > 0.08) continue;
+                const o0 = Math.max(segStart, isHorizWall ? other.x : other.y);
+                const o1 = Math.min(segEnd, isHorizWall ? other.x + other.width : other.y + other.depth);
+                if (o1 > o0 + 0.05) adjIntervals.push([o0, o1]);
+              }
+              adjIntervals.sort((a, b) => a[0] - b[0]);
+              let expCur = segStart;
+              const expGaps: [number, number][] = [];
+              for (const [o0, o1] of adjIntervals) {
+                if (o0 > expCur + 0.08) expGaps.push([expCur, o0]);
+                expCur = Math.max(expCur, o1);
+              }
+              if (segEnd > expCur + 0.08) expGaps.push([expCur, segEnd]);
+
+              const outSign = side === 'east' || side === 'south' ? 1 : -1;
+              const cladThick = wallThick * 0.58;
+              for (const [g0, g1] of expGaps) {
+                const gLen = g1 - g0;
+                const gMid = (g0 + g1) / 2;
+                const clad = new THREE.Mesh(
+                  isHorizWall
+                    ? new THREE.BoxGeometry(gLen + wallThick * 0.35, ceilingH, cladThick)
+                    : new THREE.BoxGeometry(cladThick, ceilingH, gLen + wallThick * 0.35),
+                  extWallMat
+                );
+                clad.position.set(
+                  isHorizWall ? gMid : wallCoord + outSign * (cladThick / 2 - innerThick / 2 + 0.01),
+                  baseY + ceilingH / 2,
+                  isHorizWall ? wallCoord + outSign * (cladThick / 2 - innerThick / 2 + 0.01) : gMid
+                );
+                clad.castShadow = true;
+                clad.receiveShadow = true;
+                target.add(clad);
+              }
+            }
+
+            // Render windows, doors, AND open arch trim casings on BOTH exterior AND interior walls!
+            const sideOpenings = room.openings.filter((o) => o.side === side);
+            for (const op of sideOpenings) {
+              const seg = getOpeningWorldSegment(room, op);
+              const ox = (seg.x1 + seg.x2) / 2;
+              const oz = (seg.y1 + seg.y2) / 2;
+              const ow = Math.max(0.5, Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1));
+
+              if (op.type === 'arch') {
+                // Crisp open walkthrough portal with warm casing lining jambs + overhead lintel
+                const archGroup = new THREE.Group();
+                archGroup.position.set(ox, baseY, oz);
+                if (!seg.horizontal) archGroup.rotation.y = Math.PI / 2;
+                const jambGeo = new THREE.BoxGeometry(0.11, archH, thick + 0.08);
+                for (const jx of [-ow / 2, ow / 2]) {
+                  const jamb = new THREE.Mesh(jambGeo, intCasingMat);
+                  jamb.position.set(jx, archH / 2, 0);
+                  archGroup.add(jamb);
+                }
+                const soffit = new THREE.Mesh(
+                  new THREE.BoxGeometry(ow + 0.11, 0.11, thick + 0.08),
+                  intCasingMat
+                );
+                soffit.position.set(0, archH, 0);
+                archGroup.add(soffit);
+                target.add(archGroup);
+                continue;
+              }
+
+              const isFrontDoor = op.type === 'front-door';
+              const isDoor = isFrontDoor || op.type === 'door';
+              const isSliding = op.type === 'sliding-door';
+              const oh = isDoor || isSliding ? 2.15 : 1.38;
+              const oy = isDoor || isSliding ? baseY + oh / 2 : baseY + 1.52;
+
+              const frameGroup = new THREE.Group();
+              frameGroup.position.set(ox, oy, oz);
+              if (!seg.horizontal) frameGroup.rotation.y = Math.PI / 2;
+
+              const casingMat = isExt ? trimMat : intCasingMat;
+
+              // Outer door/window casing slightly proud of wall thickness so zero Z-fighting
+              const frameOuter = new THREE.Mesh(
+                new THREE.BoxGeometry(ow + 0.14, oh + 0.1, thick + 0.08),
+                casingMat
+              );
+              frameGroup.add(frameOuter);
+
+              const pane = new THREE.Mesh(
+                new THREE.BoxGeometry(ow - 0.04, oh - 0.06, thick + 0.11),
+                isFrontDoor
+                  ? frontDoorWoodMat
+                  : isDoor
+                  ? isExt
+                    ? doorMat
+                    : innerDoorLeafMat
+                  : glassMat
+              );
+              frameGroup.add(pane);
+
+              // Glass sidelight strip beside main entrance door
+              if (isFrontDoor) {
+                const sidelight = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.24, oh - 0.24, thick + 0.13),
+                  glassMat
+                );
+                sidelight.position.set(-ow * 0.28, 0.02, 0);
+                frameGroup.add(sidelight);
+              }
+
+              // Vertical mullion for wide windows / sliding doors
+              if (!isDoor && ow >= 1.5) {
+                const mullion = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.06, oh - 0.02, thick + 0.13),
+                  trimMat
+                );
+                frameGroup.add(mullion);
+              }
+
+              // Metallic door handle visible on BOTH sides of every interior & exterior door
+              if (isDoor) {
+                const faces = isExt ? [side === 'north' || side === 'west' ? -0.5 : 0.5] : [-0.5, 0.5];
+                for (const faceSign of faces) {
+                  const handle = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.14, 0.035, 0.06),
+                    handleMat
+                  );
+                  handle.position.set(
+                    isFrontDoor ? ow * 0.26 : ow * 0.3,
+                    -0.08,
+                    (thick + 0.15) * faceSign
+                  );
+                  frameGroup.add(handle);
+                }
+              }
+
+              target.add(frameGroup);
+            }
+          }
+        }
+      };
+
+      const floor1Group = new THREE.Group();
+      if (storyFilter !== 2) {
+        buildFloor(f1Rooms, plinthH, floor1Group);
+      }
+      houseGroup.add(floor1Group);
+
+      // Terraces, Pergolas & Plan 2 Verandas with glass railings
+      for (const t of project.terraces) {
+        const isUpper = (t.floor ?? 1) === 2;
+        if (isUpper && storyFilter === 1) continue;
+        if (!isUpper && storyFilter === 2) continue;
+        const deckH = isUpper ? 0.18 : 0.26;
+        const deckBaseY = isUpper ? plinthH + ceilingH + floorSlabH - 0.12 : 0;
+        const deck = new THREE.Mesh(
+          new THREE.BoxGeometry(t.width, deckH, t.depth),
+          deckMat
+        );
+        deck.position.set(
+          t.x + t.width / 2,
+          deckBaseY + deckH / 2,
+          t.y + t.depth / 2
+        );
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        houseGroup.add(deck);
+
+        if (isUpper) {
+          // Check if balcony projects past ground-floor footprint underneath
+          const underlyingF1 = f1Rooms.filter(
+            (r) =>
+              r.x < t.x + t.width - 0.1 &&
+              r.x + r.width > t.x + 0.1 &&
+              r.y < t.y + t.depth - 0.1 &&
+              r.y + r.depth > t.y + 0.1
+          );
+          const minF1Y =
+            underlyingF1.length > 0 ? Math.min(...underlyingF1.map((r) => r.y)) : t.y;
+          const overhangDepth = minF1Y - t.y;
+
+          if (overhangDepth > 0.15) {
+            // Crisp dark-steel fascia rim wrapping the projecting balcony slab
+            const fRimH = deckH + 0.1;
+            const northRim = new THREE.Mesh(
+              new THREE.BoxGeometry(t.width + 0.12, fRimH, 0.09),
+              trimMat
+            );
+            northRim.position.set(t.x + t.width / 2, deckBaseY + deckH / 2 - 0.03, t.y - 0.02);
+            northRim.castShadow = true;
+            houseGroup.add(northRim);
+
+            for (const sx of [t.x - 0.02, t.x + t.width + 0.02]) {
+              const sideRim = new THREE.Mesh(
+                new THREE.BoxGeometry(0.09, fRimH, t.depth + 0.04),
+                trimMat
+              );
+              sideRim.position.set(sx, deckBaseY + deckH / 2 - 0.03, t.y + t.depth / 2);
+              sideRim.castShadow = true;
+              houseGroup.add(sideRim);
+            }
+
+            // Dark underside soffit under the cantilevered balcony overhang
+            const soffit = new THREE.Mesh(
+              new THREE.BoxGeometry(t.width + 0.02, 0.08, overhangDepth + 0.12),
+              trimMat
+            );
+            soffit.position.set(t.x + t.width / 2, deckBaseY - 0.04, t.y + overhangDepth / 2);
+            soffit.castShadow = true;
+            soffit.receiveShadow = true;
+            houseGroup.add(soffit);
+
+            // Recessed structural steel beams under the overhang corners
+            for (const bx of [t.x + 0.16, t.x + t.width - 0.16]) {
+              const beam = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 0.16, overhangDepth + 0.25),
+                trimMat
+              );
+              beam.position.set(bx, deckBaseY - 0.14, t.y + overhangDepth / 2 + 0.05);
+              beam.castShadow = true;
+              houseGroup.add(beam);
+            }
+
+            // Slender dark-steel outer corner columns down to ground footings in full-house view
+            if (storyFilter === 'all') {
+              const colH = deckBaseY - 0.04;
+              for (const cxPos of [t.x + 0.16, t.x + t.width - 0.16]) {
+                const col = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.12, colH, 0.12),
+                  trimMat
+                );
+                col.position.set(cxPos, colH / 2, t.y + 0.16);
+                col.castShadow = true;
+                col.receiveShadow = true;
+                houseGroup.add(col);
+
+                const footing = new THREE.Mesh(
+                  new THREE.BoxGeometry(0.28, 0.1, 0.28),
+                  new THREE.MeshStandardMaterial({ color: 0xaab0b8, roughness: 0.9 })
+                );
+                footing.position.set(cxPos, 0.05, t.y + 0.16);
+                footing.receiveShadow = true;
+                houseGroup.add(footing);
+              }
+            }
+          }
+
+          // Glass balustrade railing around exposed edges of upper balcony
+          const rH = 1.05;
+          const rY = deckBaseY + deckH + rH / 2;
+          const northGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(t.width, rH, 0.04),
+            railMat
+          );
+          northGlass.position.set(t.x + t.width / 2, rY, t.y + 0.04);
+          houseGroup.add(northGlass);
+          const northCap = new THREE.Mesh(
+            new THREE.BoxGeometry(t.width + 0.04, 0.06, 0.08),
+            trimMat
+          );
+          northCap.position.set(t.x + t.width / 2, deckBaseY + deckH + rH, t.y + 0.04);
+          houseGroup.add(northCap);
+
+          const westGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(0.04, rH, t.depth),
+            railMat
+          );
+          westGlass.position.set(t.x + 0.04, rY, t.y + t.depth / 2);
+          houseGroup.add(westGlass);
+          const westCap = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 0.06, t.depth + 0.04),
+            trimMat
+          );
+          westCap.position.set(t.x + 0.04, deckBaseY + deckH + rH, t.y + t.depth / 2);
+          houseGroup.add(westCap);
+
+          const eastGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(0.04, rH, t.depth),
+            railMat
+          );
+          eastGlass.position.set(t.x + t.width - 0.04, rY, t.y + t.depth / 2);
+          houseGroup.add(eastGlass);
+          const eastCap = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 0.06, t.depth + 0.04),
+            trimMat
+          );
+          eastCap.position.set(t.x + t.width - 0.04, deckBaseY + deckH + rH, t.y + t.depth / 2);
+          houseGroup.add(eastCap);
+
+          // Slim corner & midpoint balustrade posts for sharp architectural balcony detail
+          const rPosts: [number, number][] = [
+            [t.x + 0.04, t.y + 0.04],
+            [t.x + t.width * 0.5, t.y + 0.04],
+            [t.x + t.width - 0.04, t.y + 0.04],
+            [t.x + 0.04, t.y + t.depth * 0.5],
+            [t.x + t.width - 0.04, t.y + t.depth * 0.5],
+          ];
+          for (const [px, pz] of rPosts) {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.055, rH, 0.055), trimMat);
+            p.position.set(px, rY, pz);
+            houseGroup.add(p);
+          }
+
+          if (t.hasJacuzzi) {
+            const jSize = Math.min(2.15, t.depth - 0.8);
+            const jBaseY = deckBaseY + deckH;
+            const jx = t.x + 0.45 + jSize / 2;
+            const jz = t.y + t.depth / 2;
+            const jH = 0.86;
+
+            // Cedar-clad outer spa cabinet
+            const cabinet = new THREE.Mesh(
+              new THREE.BoxGeometry(jSize, jH, jSize),
+              woodFurnMat
+            );
+            cabinet.position.set(jx, jBaseY + jH / 2, jz);
+            cabinet.castShadow = true;
+            cabinet.receiveShadow = true;
+            houseGroup.add(cabinet);
+
+            // Clean white sculpted acrylic lip
+            const shell = new THREE.Mesh(
+              new THREE.BoxGeometry(jSize - 0.14, 0.09, jSize - 0.14),
+              porcelainMat
+            );
+            shell.position.set(jx, jBaseY + jH + 0.03, jz);
+            houseGroup.add(shell);
+
+            // Warm glowing turquoise spa water surface
+            const waterMat = new THREE.MeshPhysicalMaterial({
+              color: 0x62becb,
+              emissive: 0x3b9aa8,
+              emissiveIntensity: 0.45,
+              roughness: 0.08,
+              metalness: 0.05,
+              transparent: true,
+              opacity: 0.88,
+            });
+            const water = new THREE.Mesh(
+              new THREE.BoxGeometry(jSize - 0.34, 0.05, jSize - 0.34),
+              waterMat
+            );
+            water.position.set(jx, jBaseY + jH + 0.06, jz);
+            houseGroup.add(water);
+
+            // Wide wooden entry step facing bathroom sliding door
+            const step = new THREE.Mesh(
+              new THREE.BoxGeometry(0.38, 0.36, 1.1),
+              woodFurnMat
+            );
+            step.position.set(jx + jSize / 2 + 0.2, jBaseY + 0.18, jz);
+            step.castShadow = true;
+            houseGroup.add(step);
+
+            // Two minimalist lounge chairs on open east deck overlooking north view
+            for (const lxOff of [t.width - 2.05, t.width - 0.95]) {
+              const lChair = new THREE.Mesh(
+                new THREE.BoxGeometry(0.68, 0.46, 0.72),
+                accentFurnMat
+              );
+              lChair.position.set(t.x + lxOff, jBaseY + 0.23, t.y + 0.75);
+              lChair.castShadow = true;
+              houseGroup.add(lChair);
+            }
+            const sideTable = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.24, 0.24, 0.42, 12),
+              woodFurnMat
+            );
+            sideTable.position.set(t.x + t.width - 1.5, jBaseY + 0.21, t.y + 0.75);
+            houseGroup.add(sideTable);
+          }
+        } else if (t.hasPergola) {
+          const postH = ceilingH - 0.1;
+          const postPositions: [number, number][] = [
+            [t.x + 0.15, t.y + 0.15],
+            [t.x + t.width - 0.15, t.y + 0.15],
+          ];
+          for (const [px, pz] of postPositions) {
+            const post = new THREE.Mesh(
+              new THREE.BoxGeometry(0.16, postH, 0.16),
+              trimMat
+            );
+            post.position.set(px, deckH + postH / 2, pz);
+            post.castShadow = true;
+            houseGroup.add(post);
+          }
+          // Outer beam
+          const beam = new THREE.Mesh(
+            new THREE.BoxGeometry(t.width, 0.22, 0.16),
+            trimMat
+          );
+          beam.position.set(
+            t.x + t.width / 2,
+            deckH + postH,
+            t.y + 0.15
+          );
+          beam.castShadow = true;
+          houseGroup.add(beam);
+          // Pergola rafters
+          const count = Math.max(4, Math.floor(t.width / 0.75));
+          for (let i = 0; i <= count; i++) {
+            const rx = t.x + (i / count) * t.width;
+            const rafter = new THREE.Mesh(
+              new THREE.BoxGeometry(0.08, 0.14, t.depth),
+              woodFurnMat
+            );
+            rafter.position.set(rx, deckH + postH + 0.12, t.y + t.depth / 2);
+            rafter.castShadow = true;
+            houseGroup.add(rafter);
+          }
+        }
+      }
+
+      const f2Voids = project.voids ?? [];
+
+      // Flat roof cap over any Plan 1 rooms not covered by Plan 2 rooms OR open-to-ridge voids
+      if (f2Rooms.length > 0 && storyFilter === 'all') {
+        for (const r1 of f1Rooms) {
+          const overlapsVoid = f2Voids.some(
+            (v) =>
+              v.x < r1.x + r1.width - 0.1 &&
+              v.x + v.width > r1.x + 0.1 &&
+              v.y < r1.y + r1.depth - 0.1 &&
+              v.y + v.depth > r1.y + 0.1
+          );
+          if (overlapsVoid) continue;
+          const cap = new THREE.Mesh(
+            new THREE.BoxGeometry(r1.width + 0.1, floorSlabH, r1.depth + 0.1),
+            roofMat
+          );
+          cap.position.set(
+            r1.x + r1.width / 2,
+            plinthH + ceilingH + floorSlabH / 2,
+            r1.y + r1.depth / 2
+          );
+          cap.castShadow = true;
+          cap.receiveShadow = true;
+          houseGroup.add(cap);
+        }
+      }
+
+      // Floor 2 if present
+      const floor2Group = new THREE.Group();
+      const showF2Rooms = f2Rooms.length > 0 && storyFilter !== 1;
+      if (showF2Rooms) {
+        buildFloor(f2Rooms, plinthH + ceilingH + floorSlabH, floor2Group);
+
+        // Build double-height glass courtyard facade & side walls around Floor 2 voids
+        const voidBaseY =
+          storyFilter === 2 ? plinthH + ceilingH + floorSlabH : plinthH + ceilingH;
+        const voidTopY = plinthH + ceilingH + floorSlabH + ceilingH;
+        const voidWallH = voidTopY - voidBaseY;
+        const voidMidY = voidBaseY + voidWallH / 2;
+
+        for (const v of f2Voids) {
+          // Tall north glazed curtain wall looking out toward courtyard terrace
+          // Glass stops short of any corner stove so its flue runs against solid wall
+          let glassX0 = v.x;
+          let glassX1 = v.x + v.width;
+          for (const fp of project.fireplaces ?? []) {
+            const { flue } = getFireplaceShape(fp);
+            const inVoid =
+              flue.x > v.x && flue.x < v.x + v.width && flue.y > v.y && flue.y < v.y + v.depth;
+            if (!inVoid || flue.y - v.y > 1) continue;
+            if (fp.corner === 'north-east') glassX1 = Math.min(glassX1, fp.x - 0.18);
+            if (fp.corner === 'north-west') glassX0 = Math.max(glassX0, fp.x + fp.width + 0.18);
+          }
+          const glassW = glassX1 - glassX0;
+          for (const [s0, s1] of [
+            [v.x, glassX0],
+            [glassX1, v.x + v.width],
+          ]) {
+            if (s1 - s0 < 0.05) continue;
+            const pier = new THREE.Mesh(
+              new THREE.BoxGeometry(s1 - s0, voidWallH - 0.22, wallThick),
+              extWallMat
+            );
+            pier.position.set((s0 + s1) / 2, voidMidY - 0.11, v.y);
+            pier.castShadow = true;
+            pier.receiveShadow = true;
+            floor2Group.add(pier);
+          }
+          const glazing = new THREE.Mesh(
+            new THREE.BoxGeometry(glassW, voidWallH - 0.18, 0.08),
+            glassMat
+          );
+          glazing.position.set(glassX0 + glassW / 2, voidMidY - 0.06, v.y + 0.06);
+          floor2Group.add(glazing);
+
+          // Top fascia / header beam along north wall eave
+          const header = new THREE.Mesh(
+            new THREE.BoxGeometry(v.width + 0.24, 0.22, wallThick),
+            extWallMat
+          );
+          header.position.set(v.x + v.width / 2, voidTopY - 0.11, v.y);
+          header.castShadow = true;
+          floor2Group.add(header);
+
+          // Vertical mullions dividing the tall void window bay
+          const bays = Math.max(3, Math.round(glassW / 2.1));
+          for (let b = 0; b <= bays; b++) {
+            const mx = glassX0 + (b / bays) * glassW;
+            const mullion = new THREE.Mesh(
+              new THREE.BoxGeometry(0.11, voidWallH, 0.18),
+              trimMat
+            );
+            mullion.position.set(mx, voidMidY, v.y + 0.06);
+            mullion.castShadow = true;
+            floor2Group.add(mullion);
+          }
+
+          // East exterior side wall enclosing the double-height void (if no adjacent F2 room)
+          const hasEastRoom = f2Rooms.some(
+            (r) => Math.abs(r.x - (v.x + v.width)) < 0.2 && r.y < v.y + v.depth && r.y + r.depth > v.y
+          );
+          if (!hasEastRoom) {
+            const eastWall = new THREE.Mesh(
+              new THREE.BoxGeometry(wallThick, voidWallH, v.depth + wallThick * 0.5),
+              extWallMat
+            );
+            eastWall.position.set(v.x + v.width, voidMidY, v.y + v.depth / 2);
+            eastWall.castShadow = true;
+            eastWall.receiveShadow = true;
+            floor2Group.add(eastWall);
+          }
+
+          // West exterior side wall enclosing any uncovered portion of the void (e.g. beside Plan 2 veranda)
+          const westCoveredIntervals = f2Rooms
+            .filter((r) => Math.abs(r.x + r.width - v.x) < 0.2)
+            .map((r) => [Math.max(v.y, r.y), Math.min(v.y + v.depth, r.y + r.depth)] as [number, number])
+            .filter(([s, e]) => e > s + 0.05)
+            .sort((a, b) => a[0] - b[0]);
+
+          let westCur = v.y;
+          const westGaps: [number, number][] = [];
+          for (const [s, e] of westCoveredIntervals) {
+            if (s > westCur + 0.1) westGaps.push([westCur, s]);
+            westCur = Math.max(westCur, e);
+          }
+          if (v.y + v.depth > westCur + 0.1) westGaps.push([westCur, v.y + v.depth]);
+
+          for (const [gs, ge] of westGaps) {
+            const gLen = ge - gs;
+            const westWall = new THREE.Mesh(
+              new THREE.BoxGeometry(wallThick, voidWallH, gLen + wallThick * 0.5),
+              extWallMat
+            );
+            westWall.position.set(v.x, voidMidY, (gs + ge) / 2);
+            westWall.castShadow = true;
+            westWall.receiveShadow = true;
+            floor2Group.add(westWall);
+          }
+        }
+
+        // Enclose upper-level exterior perimeter walls of any stairwell extending outside Floor 2 rooms/voids (e.g. SE corner)
+        const f1B = getBounds(f1Rooms);
+        for (const st of project.staircases ?? []) {
+          const coveredByF2 = f2Rooms.some(
+            (r) =>
+              r.x <= st.x + 0.1 &&
+              r.x + r.width >= st.x + st.width - 0.1 &&
+              r.y <= st.y + 0.1 &&
+              r.y + r.depth >= st.y + st.depth - 0.1
+          );
+          const coveredByVoid = f2Voids.some(
+            (v) =>
+              v.x <= st.x + 0.1 &&
+              v.x + v.width >= st.x + st.width - 0.1 &&
+              v.y <= st.y + 0.1 &&
+              v.y + v.depth >= st.y + st.depth - 0.1
+          );
+          if (coveredByF2 || coveredByVoid) continue;
+          const swBaseY = plinthH + ceilingH + floorSlabH;
+          const swMidY = swBaseY + ceilingH / 2;
+          if (Math.abs(st.x + st.width - f1B.maxX) < 0.15) {
+            const ew = new THREE.Mesh(
+              new THREE.BoxGeometry(wallThick, ceilingH, st.depth + wallThick * 0.5),
+              extWallMat
+            );
+            ew.position.set(st.x + st.width, swMidY, st.y + st.depth / 2);
+            ew.castShadow = true;
+            ew.receiveShadow = true;
+            floor2Group.add(ew);
+            // Tall stairwell daylight window on east wall
+            const swWin = new THREE.Mesh(
+              new THREE.BoxGeometry(wallThick + 0.12, 1.38, Math.min(1.2, st.depth - 0.8)),
+              glassMat
+            );
+            swWin.position.set(st.x + st.width, swBaseY + 1.52, st.y + st.depth / 2);
+            floor2Group.add(swWin);
+          }
+          if (Math.abs(st.y + st.depth - f1B.maxY) < 0.15) {
+            const sw = new THREE.Mesh(
+              new THREE.BoxGeometry(st.width + wallThick * 0.5, ceilingH, wallThick),
+              extWallMat
+            );
+            sw.position.set(st.x + st.width / 2, swMidY, st.y + st.depth);
+            sw.castShadow = true;
+            sw.receiveShadow = true;
+            floor2Group.add(sw);
+          }
+        }
+      }
+      houseGroup.add(floor2Group);
+      floor2GroupRef.current = floor2Group;
+
+      // Feature Staircases connecting Floor 1 to Floor 2 with sloping glass balustrade
+      const stairBaseY = plinthH;
+      const stairTopY = plinthH + ceilingH + floorSlabH;
+      const totalRise = stairTopY - stairBaseY;
+
+      for (const st of project.staircases ?? []) {
+        if (st.shape === 'u-turn') {
+          const landD = st.depth * 0.34;
+          const runD = st.depth - landD;
+          const flightW = (st.width - 0.12) / 2;
+          const midY = stairBaseY + totalRise / 2;
+          const rH = 1.05;
+          const halfRise = totalRise / 2;
+          const slopeLen = Math.hypot(runD, halfRise);
+          const slopeAng = Math.atan2(halfRise, runD);
+
+          // Wrap U-turn staircase in a centered group so startSide === 'north' rotates exactly 180°
+          const stairGrp = new THREE.Group();
+          stairGrp.position.set(st.x + st.width / 2, 0, st.y + st.depth / 2);
+          if (st.startSide === 'north') {
+            stairGrp.rotation.y = Math.PI;
+          }
+          const ox = -st.width / 2;
+          const oz = -st.depth / 2;
+
+          // Wide mid-landing (`vilplan`) at local north end (rotates to south SE corner when startSide === 'north')
+          const landing = new THREE.Mesh(
+            new THREE.BoxGeometry(st.width, 0.12, landD),
+            woodFurnMat
+          );
+          landing.position.set(0, midY - 0.04, oz + landD / 2);
+          landing.castShadow = true;
+          landing.receiveShadow = true;
+          stairGrp.add(landing);
+
+          // Landing glass railings (local west + north edges)
+          const lNorth = new THREE.Mesh(new THREE.BoxGeometry(st.width, rH, 0.04), railMat);
+          lNorth.position.set(0, midY + rH / 2, oz + 0.04);
+          stairGrp.add(lNorth);
+          const lNorthCap = new THREE.Mesh(new THREE.BoxGeometry(st.width + 0.04, 0.06, 0.08), trimMat);
+          lNorthCap.position.set(0, midY + rH, oz + 0.04);
+          stairGrp.add(lNorthCap);
+
+          const lWest = new THREE.Mesh(new THREE.BoxGeometry(0.04, rH, landD), railMat);
+          lWest.position.set(ox + 0.04, midY + rH / 2, oz + landD / 2);
+          stairGrp.add(lWest);
+          const lWestCap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, landD + 0.04), trimMat);
+          lWestCap.position.set(ox + 0.04, midY + rH, oz + landD / 2);
+          stairGrp.add(lWestCap);
+
+          // Flight 1 (local west side): climbs local south -> north (east north -> south when rotated 180°)
+          const numPerFlight = 8;
+          const stepD = runD / numPerFlight;
+          const stepR = halfRise / numPerFlight;
+          for (let i = 0; i < numPerFlight; i++) {
+            const t = (i + 0.5) / numPerFlight;
+            const zPos = oz + landD + (1 - t) * runD;
+            const yPos = stairBaseY + (i + 0.5) * stepR;
+            const tr = new THREE.Mesh(
+              new THREE.BoxGeometry(flightW - 0.04, 0.06, stepD * 1.08),
+              woodFurnMat
+            );
+            tr.position.set(ox + flightW / 2, yPos, zPos);
+            tr.castShadow = true;
+            stairGrp.add(tr);
+          }
+          const str1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, slopeLen), trimMat);
+          str1.position.set(ox + flightW / 2, stairBaseY + halfRise / 2 - 0.12, oz + landD + runD / 2);
+          str1.rotation.x = slopeAng;
+          stairGrp.add(str1);
+
+          // Flight 1 outer glass railing sloping up toward landing
+          const g1Shape = new THREE.Shape();
+          g1Shape.moveTo(0, halfRise);
+          g1Shape.lineTo(runD, 0);
+          g1Shape.lineTo(runD, rH);
+          g1Shape.lineTo(0, halfRise + rH);
+          g1Shape.closePath();
+          const g1Geo = new THREE.ExtrudeGeometry(g1Shape, { depth: 0.04, bevelEnabled: false });
+          g1Geo.rotateY(-Math.PI / 2);
+          g1Geo.translate(ox + 0.06, stairBaseY, oz + landD);
+          stairGrp.add(new THREE.Mesh(g1Geo, railMat));
+
+          const hr1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, slopeLen + 0.06), trimMat);
+          hr1.position.set(ox + 0.04, stairBaseY + halfRise / 2 + rH, oz + landD + runD / 2);
+          hr1.rotation.x = slopeAng;
+          stairGrp.add(hr1);
+
+          // Flight 2 (local east side): climbs landing -> Floor 2 (west south -> north when rotated 180°)
+          for (let i = 0; i < numPerFlight; i++) {
+            const t = (i + 0.5) / numPerFlight;
+            const zPos = oz + landD + t * runD;
+            const yPos = midY + (i + 0.5) * stepR;
+            const tr = new THREE.Mesh(
+              new THREE.BoxGeometry(flightW - 0.04, 0.06, stepD * 1.08),
+              woodFurnMat
+            );
+            tr.position.set(-ox - flightW / 2, yPos, zPos);
+            tr.castShadow = true;
+            stairGrp.add(tr);
+          }
+          const str2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, slopeLen), trimMat);
+          str2.position.set(-ox - flightW / 2, midY + halfRise / 2 - 0.12, oz + landD + runD / 2);
+          str2.rotation.x = -slopeAng;
+          stairGrp.add(str2);
+
+          // Flight 2 inner center glass railing connecting seamlessly to Floor 2 gallery
+          const g2Shape = new THREE.Shape();
+          g2Shape.moveTo(0, 0);
+          g2Shape.lineTo(runD, halfRise);
+          g2Shape.lineTo(runD, halfRise + rH);
+          g2Shape.lineTo(0, rH);
+          g2Shape.closePath();
+          const g2Geo = new THREE.ExtrudeGeometry(g2Shape, { depth: 0.04, bevelEnabled: false });
+          g2Geo.rotateY(-Math.PI / 2);
+          g2Geo.translate(0.02, midY, oz + landD);
+          stairGrp.add(new THREE.Mesh(g2Geo, railMat));
+
+          const hr2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, slopeLen + 0.06), trimMat);
+          hr2.position.set(0, midY + halfRise / 2 + rH, oz + landD + runD / 2);
+          hr2.rotation.x = -slopeAng;
+          stairGrp.add(hr2);
+
+          // Slender vertical posts on landing corners & flights
+          for (const [px, py, pz] of [
+            [ox + 0.04, midY, oz + 0.04],
+            [-ox - 0.04, midY, oz + 0.04],
+            [ox + 0.04, midY, oz + landD],
+            [ox + 0.04, stairBaseY, -oz],
+            [0, midY, oz + landD],
+            [0, stairTopY, -oz],
+          ] as [number, number, number][]) {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.06, rH, 0.06), trimMat);
+            p.position.set(px, py + rH / 2, pz);
+            stairGrp.add(p);
+          }
+
+          houseGroup.add(stairGrp);
+          continue;
+        }
+
+        const numSteps = 15;
+        const verticalRun = st.startSide === 'north' || st.startSide === 'south';
+        const goesSouth = st.startSide === 'north';
+        const runLen = verticalRun ? st.depth : st.width;
+        const stepDepth = runLen / numSteps;
+        const stepRise = totalRise / numSteps;
+
+        for (let i = 0; i < numSteps; i++) {
+          const yStep = stairBaseY + (i + 0.5) * stepRise;
+          const t = (i + 0.5) / numSteps;
+          const tread = new THREE.Mesh(
+            verticalRun
+              ? new THREE.BoxGeometry(st.width - 0.08, 0.06, stepDepth * 1.06)
+              : new THREE.BoxGeometry(stepDepth * 1.06, 0.06, st.depth - 0.08),
+            woodFurnMat
+          );
+          if (verticalRun) {
+            const zPos = goesSouth ? st.y + t * st.depth : st.y + (1 - t) * st.depth;
+            tread.position.set(st.x + st.width / 2, yStep, zPos);
+          } else {
+            const goesEast = st.startSide === 'west';
+            const xPos = goesEast ? st.x + t * st.width : st.x + (1 - t) * st.width;
+            tread.position.set(xPos, yStep, st.y + st.depth / 2);
+          }
+          tread.castShadow = true;
+          tread.receiveShadow = true;
+          houseGroup.add(tread);
+        }
+
+        // Diagonal steel center stringer beam under treads
+        if (verticalRun) {
+          const slopeLen = Math.hypot(st.depth, totalRise);
+          const slopeAng = Math.atan2(totalRise, st.depth);
+          const stringer = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.22, slopeLen),
+            trimMat
+          );
+          stringer.position.set(
+            st.x + st.width / 2,
+            stairBaseY + totalRise / 2 - 0.14,
+            st.y + st.depth / 2
+          );
+          // Positive Z going south climbs UP when rotated around X by negative slopeAng
+          stringer.rotation.x = goesSouth ? -slopeAng : slopeAng;
+          stringer.castShadow = true;
+          houseGroup.add(stringer);
+
+          // Continuous sloping glass balustrade railing down open side (connects into Floor 2 gallery railing!)
+          if (st.glassRailingSide === 'west' || st.glassRailingSide === 'east') {
+            const rx = st.glassRailingSide === 'west' ? st.x + 0.04 : st.x + st.width - 0.04;
+            const rH = 1.05;
+            const zStart = goesSouth ? st.y : st.y + st.depth;
+            const zEnd = goesSouth ? st.y + st.depth : st.y;
+
+            const shape = new THREE.Shape();
+            shape.moveTo(0, 0);
+            shape.lineTo(st.depth, goesSouth ? totalRise : -totalRise);
+            shape.lineTo(st.depth, (goesSouth ? totalRise : -totalRise) + rH);
+            shape.lineTo(0, rH);
+            shape.closePath();
+
+            const gGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false });
+            gGeo.rotateY(-Math.PI / 2);
+            gGeo.translate(rx + 0.02, goesSouth ? stairBaseY : stairTopY, st.y);
+            const glassPanel = new THREE.Mesh(gGeo, railMat);
+            houseGroup.add(glassPanel);
+
+            // Sloping top steel handrail matching corridor railing height
+            const handrail = new THREE.Mesh(
+              new THREE.BoxGeometry(0.08, 0.06, slopeLen + 0.08),
+              trimMat
+            );
+            handrail.position.set(
+              rx,
+              stairBaseY + totalRise / 2 + rH,
+              st.y + st.depth / 2
+            );
+            handrail.rotation.x = goesSouth ? -slopeAng : slopeAng;
+            houseGroup.add(handrail);
+
+            // Vertical steel posts anchoring glass railing
+            for (const f of [0, 0.33, 0.67, 1]) {
+              const pz = zStart + (zEnd - zStart) * f;
+              const pyBase = stairBaseY + totalRise * f;
+              const post = new THREE.Mesh(
+                new THREE.BoxGeometry(0.06, rH, 0.06),
+                trimMat
+              );
+              post.position.set(rx, pyBase + rH / 2, pz);
+              houseGroup.add(post);
+            }
+          }
+        }
+      }
+
+      // Welcoming Scandinavian Main Entrance (`Huvudentré`) + Canopy + Steps + Planters + Sconces
+      const walkMat = new THREE.MeshStandardMaterial({
+        color: 0xaeb2b8,
+        roughness: 0.88,
+      });
+      const entryRoom = f1Rooms.find((r) =>
+        r.openings.some((o) => o.type === 'front-door')
+      );
+      const frontDoor = entryRoom?.openings.find((o) => o.type === 'front-door');
+      if (entryRoom && frontDoor && (frontDoor.side === 'south' || frontDoor.side === 'north')) {
+        const isSouth = frontDoor.side === 'south';
+        const dir = isSouth ? 1 : -1;
+        const wallZ = isSouth ? entryRoom.y + entryRoom.depth : entryRoom.y;
+        const wx = entryRoom.x + frontDoor.offset + frontDoor.width / 2;
+
+        const porchD = 1.85;
+        if (storyFilter !== 2) {
+          const porchW = 3.4;
+          const warmLightMat = new THREE.MeshStandardMaterial({
+            color: 0xffe4b5,
+            emissive: 0xffc66e,
+            emissiveIntensity: 1.6,
+            roughness: 0.2,
+          });
+          const planterMat = new THREE.MeshStandardMaterial({
+            color: 0x35393f,
+            roughness: 0.82,
+          });
+          const shrubMat = new THREE.MeshStandardMaterial({
+            color: 0x456b43,
+            roughness: 0.88,
+          });
+
+          // Elevated welcoming entry deck
+          const deckTop = plinthH - 0.06;
+          const eDeck = new THREE.Mesh(
+            new THREE.BoxGeometry(porchW, deckTop, porchD),
+            deckMat
+          );
+          eDeck.position.set(wx, deckTop / 2, wallZ + dir * (porchD / 2));
+          eDeck.castShadow = true;
+          eDeck.receiveShadow = true;
+          houseGroup.add(eDeck);
+
+          // Broad welcoming floating step down to walkway
+          const step1 = new THREE.Mesh(
+            new THREE.BoxGeometry(porchW + 0.5, 0.16, 0.55),
+            deckMat
+          );
+          step1.position.set(wx, 0.08, wallZ + dir * (porchD + 0.26));
+          step1.castShadow = true;
+          step1.receiveShadow = true;
+          houseGroup.add(step1);
+
+          // Architectural cantilevered entrance canopy with warm wood soffit
+          const canopyY = plinthH + 2.48;
+          const canopyFascia = new THREE.Mesh(
+            new THREE.BoxGeometry(porchW + 0.3, 0.18, porchD + 0.1),
+            trimMat
+          );
+          canopyFascia.position.set(wx, canopyY + 0.09, wallZ + dir * ((porchD + 0.1) / 2));
+          canopyFascia.castShadow = true;
+          houseGroup.add(canopyFascia);
+
+          const canopySoffit = new THREE.Mesh(
+            new THREE.BoxGeometry(porchW + 0.12, 0.05, porchD - 0.04),
+            woodFurnMat
+          );
+          canopySoffit.position.set(wx, canopyY - 0.02, wallZ + dir * (porchD / 2));
+          houseGroup.add(canopySoffit);
+
+          // Slender steel corner posts framing the porch
+          for (const sxOff of [-porchW / 2 + 0.12, porchW / 2 - 0.12]) {
+            const postH = canopyY - deckTop;
+            const col = new THREE.Mesh(new THREE.BoxGeometry(0.11, postH, 0.11), trimMat);
+            col.position.set(wx + sxOff, deckTop + postH / 2, wallZ + dir * (porchD - 0.12));
+            col.castShadow = true;
+            houseGroup.add(col);
+          }
+
+          // Two warm recessed canopy downlights
+          for (const lxOff of [-0.85, 0.85]) {
+            const downlight = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 12), warmLightMat);
+            downlight.position.set(wx + lxOff, canopyY - 0.045, wallZ + dir * 0.95);
+            houseGroup.add(downlight);
+          }
+
+          // Flanking exterior wall sconces beside front door
+          for (const fxOff of [-frontDoor.width / 2 - 0.32, frontDoor.width / 2 + 0.32]) {
+            const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.1), trimMat);
+            sconce.position.set(wx + fxOff, plinthH + 1.68, wallZ + dir * 0.18);
+            houseGroup.add(sconce);
+            const glow = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.08), warmLightMat);
+            glow.position.set(wx + fxOff, plinthH + 1.56, wallZ + dir * 0.18);
+            houseGroup.add(glow);
+          }
+
+          // Dark slate planter boxes with lush green shrubs flanking the steps
+          for (const pxOff of [-porchW / 2 + 0.35, porchW / 2 - 0.35]) {
+            const planter = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.56), planterMat);
+            planter.position.set(wx + pxOff, deckTop + 0.22, wallZ + dir * (porchD - 0.45));
+            planter.castShadow = true;
+            houseGroup.add(planter);
+            const shrub = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 1), shrubMat);
+            shrub.position.set(wx + pxOff, deckTop + 0.62, wallZ + dir * (porchD - 0.45));
+            shrub.castShadow = true;
+            houseGroup.add(shrub);
+          }
+        }
+
+        // Wide slate stone walkway leading welcomingly up to the steps
+        const walkLen = 4.6;
+        const wz = wallZ + dir * (porchD + 0.5 + walkLen / 2);
+        const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, walkLen), walkMat);
+        walkway.position.set(wx, 0.02, wz);
+        walkway.receiveShadow = true;
+        houseGroup.add(walkway);
+      } else {
+        const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 5.2), walkMat);
+        walkway.position.set(cx, 0.02, houseBounds.maxY + 2.6);
+        walkway.receiveShadow = true;
+        houseGroup.add(walkway);
+      }
+
+      // Build dynamic Roof Group (liftable via cutaway slider!) — supports true L-shaped intersecting wings
+      const roofGroup = new THREE.Group();
+      const showF2 = f2Rooms.length > 0 && storyFilter === 'all';
+      const virtualVoidRooms = showF2
+        ? f2Voids
+            .filter((v) => v.openToRidge)
+            .map((v) => ({
+              id: v.id,
+              name: v.label,
+              type: 'living' as const,
+              floor: 2 as const,
+              x: v.x,
+              y: v.y,
+              width: v.width,
+              depth: v.depth,
+              floorFinish: 'oak' as const,
+              openings: [],
+            }))
+        : [];
+      const virtualStairRooms = showF2
+        ? (project.staircases ?? []).map((st) => ({
+            id: `v-${st.id}`,
+            name: 'Trapphus',
+            type: 'hallway' as const,
+            floor: 2 as const,
+            x: st.x,
+            y: st.y,
+            width: st.width,
+            depth: st.depth,
+            floorFinish: 'oak' as const,
+            openings: [],
+          }))
+        : [];
+      const roofRooms = showF2 ? [...f2Rooms, ...virtualVoidRooms, ...virtualStairRooms] : f1Rooms;
+      const wings = getRoofWings(roofRooms);
+      const eaveY =
+        plinthH +
+        ceilingH +
+        (showF2 ? floorSlabH + ceilingH : 0);
+      const overhang = project.roofType === 'flat' ? 0.25 : 0.52;
+      const pitchRad = (project.roofPitchDeg * Math.PI) / 180;
+
+      // Compute uniform rise across primary wing so intersecting gable ridges meet crisply
+      const primarySpan =
+        wings.length > 0
+          ? wings[0].ridgeAxis === 'x'
+            ? wings[0].depth + overhang * 2
+            : wings[0].width + overhang * 2
+          : 6;
+      const sharedGableRise = Math.max(1.15, (primarySpan / 2) * Math.tan(pitchRad));
+
+      wings.forEach((wing, wIdx) => {
+        const rW = wing.width + overhang * 2;
+        const rD = wing.depth + overhang * 2;
+        const rCx = (wing.minX + wing.maxX) / 2;
+        const rCz = (wing.minY + wing.maxY) / 2;
+
+        if (project.roofType === 'flat') {
+          const flatRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(rW, 0.36, rD),
+            roofMat
+          );
+          flatRoof.position.set(rCx, eaveY + 0.18, rCz);
+          flatRoof.castShadow = true;
+          flatRoof.receiveShadow = true;
+          roofGroup.add(flatRoof);
+          const coping = new THREE.Mesh(
+            new THREE.BoxGeometry(rW + 0.08, 0.1, rD + 0.08),
+            trimMat
+          );
+          coping.position.set(rCx, eaveY + 0.38, rCz);
+          roofGroup.add(coping);
+        } else if (project.roofType === 'shed') {
+          const span = wing.ridgeAxis === 'x' ? rD : rW;
+          const length = wing.ridgeAxis === 'x' ? rW : rD;
+          const rise = Math.max(0.65, span * Math.tan(Math.min(pitchRad, (14 * Math.PI) / 180)));
+          const shape = new THREE.Shape();
+          shape.moveTo(-span / 2, 0);
+          shape.lineTo(span / 2, 0);
+          shape.lineTo(span / 2, rise + 0.26);
+          shape.lineTo(-span / 2, 0.26);
+          shape.closePath();
+          const geo = new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false });
+          if (wing.ridgeAxis === 'x') {
+            geo.rotateY(Math.PI / 2);
+            geo.translate(rCx - length / 2, eaveY, rCz);
+          } else {
+            geo.translate(rCx, eaveY, rCz - length / 2);
+          }
+          const mesh = new THREE.Mesh(geo, roofMat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          roofGroup.add(mesh);
+        } else if (project.roofType === 'hip') {
+          const rise = Math.max(1.15, (Math.min(rW, rD) / 2) * Math.tan(pitchRad));
+          const maxDim = Math.max(rW, rD);
+          const roofGeo = new THREE.ConeGeometry(maxDim * 0.72, rise, 4);
+          roofGeo.rotateY(Math.PI / 4);
+          roofGeo.scale(rW / maxDim, 1, rD / maxDim);
+          const roof = new THREE.Mesh(roofGeo, roofMat);
+          roof.position.set(rCx, eaveY + rise / 2, rCz);
+          roof.castShadow = true;
+          roof.receiveShadow = true;
+          roofGroup.add(roof);
+        } else {
+          // Hollow open-to-ridge Gable (`Sadeltak` with `ryggåstak`) so double-height voids reveal the interior peak!
+          const span = wing.ridgeAxis === 'x' ? rD : rW;
+          const length = wing.ridgeAxis === 'x' ? rW : rD;
+          const wingRise =
+            wIdx === 0
+              ? sharedGableRise
+              : Math.min(sharedGableRise, Math.max(1.15, (span / 2) * Math.tan(pitchRad)));
+
+          const halfSpan = span / 2;
+          const slopeLen = Math.hypot(halfSpan, wingRise);
+          const slopeAngle = Math.atan2(wingRise, halfSpan);
+          const slabThick = 0.2;
+
+          // Build two crisp pitched roof slabs
+          for (const dir of [-1, 1] as const) {
+            const slab = new THREE.Mesh(
+              wing.ridgeAxis === 'x'
+                ? new THREE.BoxGeometry(length, slabThick, slopeLen + 0.14)
+                : new THREE.BoxGeometry(slopeLen + 0.14, slabThick, length),
+              roofMat
+            );
+            const midOffset = dir * (halfSpan / 2);
+            const midY = eaveY + wingRise / 2;
+            if (wing.ridgeAxis === 'x') {
+              slab.rotation.x = dir * slopeAngle;
+              slab.position.set(rCx, midY, rCz + midOffset);
+            } else {
+              slab.rotation.z = -dir * slopeAngle;
+              slab.position.set(rCx + midOffset, midY, rCz);
+            }
+            slab.castShadow = true;
+            slab.receiveShadow = true;
+            roofGroup.add(slab);
+          }
+
+          // Exterior gable triangle walls at both ends (leaves middle hollow for ryggåstak!)
+          const gableShape = new THREE.Shape();
+          gableShape.moveTo(-halfSpan + overhang, 0);
+          gableShape.lineTo(0, wingRise - 0.08);
+          gableShape.lineTo(halfSpan - overhang, 0);
+          gableShape.closePath();
+          const gableThickness = 0.2;
+          const endOffsets = [-length / 2 + overhang, length / 2 - overhang - gableThickness];
+          endOffsets.forEach((eo, endIdx) => {
+            // Skip inner intersection end of secondary wing so the interior L opens cleanly
+            if (wIdx > 0 && endIdx === 1 && wing.ridgeAxis === 'z') return;
+            const gGeo = new THREE.ExtrudeGeometry(gableShape, {
+              depth: gableThickness,
+              bevelEnabled: false,
+            });
+            if (wing.ridgeAxis === 'x') {
+              gGeo.rotateY(Math.PI / 2);
+              gGeo.translate(rCx + eo, eaveY, rCz);
+            } else {
+              gGeo.translate(rCx, eaveY, rCz + eo);
+            }
+            const gWall = new THREE.Mesh(gGeo, extWallMat);
+            gWall.castShadow = true;
+            gWall.receiveShadow = true;
+            roofGroup.add(gWall);
+          });
+
+          // Warm wood exposed interior ridge beam (`ryggås`) visible from below
+          const ridgeBeam =
+            wing.ridgeAxis === 'x'
+              ? new THREE.Mesh(new THREE.BoxGeometry(length - overhang * 2, 0.28, 0.18), woodFurnMat)
+              : new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, length - overhang * 2), woodFurnMat);
+          ridgeBeam.position.set(rCx, eaveY + wingRise - 0.22, rCz);
+          roofGroup.add(ridgeBeam);
+
+          // Ridge cap trim on exterior peak
+          const ridge =
+            wing.ridgeAxis === 'x'
+              ? new THREE.Mesh(new THREE.BoxGeometry(length + 0.06, 0.14, 0.24), trimMat)
+              : new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, length + 0.06), trimMat);
+          ridge.position.set(rCx, eaveY + wingRise + 0.08, rCz);
+          roofGroup.add(ridge);
+
+          // Chimney on primary wing
+          if (wIdx === 0) {
+            const chimney = new THREE.Mesh(
+              new THREE.BoxGeometry(0.65, wingRise * 0.75 + 0.9, 0.65),
+              trimMat
+            );
+            chimney.position.set(
+              wing.minX + wing.width * 0.24,
+              eaveY + wingRise * 0.7 + 0.4,
+              rCz - span * 0.1
+            );
+            chimney.castShadow = true;
+            roofGroup.add(chimney);
+          }
+        }
+      });
+
+      // Corner stoves (`hörnkamin`): hearth, log niche, glowing firebox and flue up through the roof
+      const roofHeightAt = (x: number, z: number): number => {
+        if (project.roofType === 'flat') return eaveY + 0.36;
+        let h = 0;
+        for (const wing of wings) {
+          if (x < wing.minX || x > wing.maxX || z < wing.minY || z > wing.maxY) continue;
+          const dx = x - (wing.minX + wing.maxX) / 2;
+          const dz = z - (wing.minY + wing.maxY) / 2;
+          const rW = wing.width + overhang * 2;
+          const rD = wing.depth + overhang * 2;
+          const alongX = wing.ridgeAxis === 'x';
+          const span = alongX ? rD : rW;
+          if (project.roofType === 'shed') {
+            const rise = Math.max(0.65, span * Math.tan(Math.min(pitchRad, (14 * Math.PI) / 180)));
+            h = Math.max(h, rise * (0.5 + (alongX ? -dz : dx) / span) + 0.26);
+          } else if (project.roofType === 'hip') {
+            const rise = Math.max(1.15, (Math.min(rW, rD) / 2) * Math.tan(pitchRad));
+            h = Math.max(h, rise * (1 - Math.max(Math.abs(dx) / (rW * 0.509), Math.abs(dz) / (rD * 0.509))));
+          } else {
+            const rise =
+              wing === wings[0]
+                ? sharedGableRise
+                : Math.min(sharedGableRise, Math.max(1.15, (span / 2) * Math.tan(pitchRad)));
+            h = Math.max(h, rise * (1 - Math.abs(alongX ? dz : dx) / (span / 2)));
+          }
+        }
+        return eaveY + h;
+      };
+
+      for (const fp of project.fireplaces ?? []) {
+        const shape = getFireplaceShape(fp);
+        const { flue, dirX, dirY, cornerX, cornerY } = shape;
+        const f2BaseY = plinthH + ceilingH + floorSlabH;
+        const stoveBaseY = fp.floor === 2 ? f2BaseY : plinthH;
+        const showStove = storyFilter === 'all' || storyFilter === fp.floor;
+        const showFlue = showStove || storyFilter === 2;
+        if (!showFlue) continue;
+
+        const stoveSteelMat = new THREE.MeshStandardMaterial({
+          color: 0x2a2d31,
+          roughness: 0.5,
+          metalness: 0.45,
+        });
+        const stoveGroup = new THREE.Group();
+        const addPrism = (
+          pts: { x: number; y: number }[],
+          y0: number,
+          y1: number,
+          mat: THREE.Material
+        ) => {
+          const s = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.y)));
+          const geo = new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false });
+          geo.rotateX(-Math.PI / 2);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.position.y = y0;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          stoveGroup.add(mesh);
+        };
+
+        const roofY = roofHeightAt(flue.x, flue.y);
+        const interiorTopY =
+          storyFilter === 1 ? plinthH + ceilingH : storyFilter === 2 ? eaveY + ceilingH + floorSlabH : roofY;
+        const flueR = 0.085;
+        const stoveH = 1.32;
+
+        // Light plastered fire wall (`brandmur`) on both walls behind stove and flue
+        const fireWallY0 = storyFilter === 2 ? f2BaseY : stoveBaseY + 0.03;
+        const fireWallY1 = Math.min(
+          interiorTopY,
+          plinthH + ceilingH + (f2Rooms.length > 0 && storyFilter !== 1 ? floorSlabH + ceilingH : 0)
+        );
+        const fireWallH = fireWallY1 - fireWallY0;
+        const panelT = 0.05;
+        const panelX = new THREE.Mesh(
+          new THREE.BoxGeometry(fp.width, fireWallH, panelT),
+          intWallMat
+        );
+        panelX.position.set(fp.x + fp.width / 2, fireWallY0 + fireWallH / 2, cornerY + (dirY * panelT) / 2);
+        const panelZ = new THREE.Mesh(
+          new THREE.BoxGeometry(panelT, fireWallH, fp.depth),
+          intWallMat
+        );
+        panelZ.position.set(cornerX + (dirX * panelT) / 2, fireWallY0 + fireWallH / 2, fp.y + fp.depth / 2);
+        for (const panel of [panelX, panelZ]) {
+          panel.receiveShadow = true;
+          stoveGroup.add(panel);
+        }
+
+        if (showStove) {
+          const y = (h: number) => stoveBaseY + h;
+          const hearthMat = new THREE.MeshStandardMaterial({ color: 0x8b9096, roughness: 0.6 });
+          const emberMat = new THREE.MeshStandardMaterial({
+            color: 0x4a1c08,
+            roughness: 0.9,
+            emissive: 0xff5a14,
+            emissiveIntensity: 0.32,
+          });
+          const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa63a });
+          const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
+          const fireGlassMat = new THREE.MeshStandardMaterial({
+            color: 0xffb070,
+            roughness: 0.08,
+            transparent: true,
+            opacity: 0.16,
+          });
+
+          addPrism(shape.hearth, y(0.026), y(0.06), hearthMat);
+          // Full-depth steel sections with two recesses between them (log niche + firebox)
+          addPrism(shape.body, y(0.06), y(0.12), stoveSteelMat);
+          addPrism(shape.body, y(0.42), y(0.5), stoveSteelMat);
+          addPrism(shape.body, y(1.04), y(stoveH), stoveSteelMat);
+          const recess = shape.pentagon(0.8, 0.02);
+          addPrism(recess, y(0.12), y(0.42), stoveSteelMat);
+          addPrism(recess, y(0.5), y(1.04), emberMat);
+
+          // Everything on the diagonal front lives in a group facing out into the room
+          const [, , doorA, doorB] = shape.body;
+          const doorW = Math.hypot(doorB.x - doorA.x, doorB.y - doorA.y);
+          const front = new THREE.Group();
+          front.position.set((doorA.x + doorB.x) / 2, stoveBaseY, (doorA.y + doorB.y) / 2);
+          front.rotation.y = Math.atan2(dirX * fp.depth, dirY * fp.width);
+          const addFront = (mesh: THREE.Mesh, px: number, py: number, pz: number) => {
+            mesh.position.set(px, py, pz);
+            front.add(mesh);
+          };
+          for (const s of [-1, 1]) {
+            addFront(
+              new THREE.Mesh(new THREE.BoxGeometry(0.05, stoveH - 0.06, 0.05), stoveSteelMat),
+              s * (doorW / 2 - 0.025),
+              0.06 + (stoveH - 0.06) / 2,
+              -0.022
+            );
+          }
+          addFront(
+            new THREE.Mesh(new THREE.BoxGeometry(doorW - 0.1, 0.54, 0.012), fireGlassMat),
+            0,
+            0.77,
+            -0.01
+          );
+          addFront(
+            new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.26, 0.03), handleMat),
+            doorW / 2 - 0.03,
+            0.77,
+            0.02
+          );
+          const logGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.13, 10);
+          logGeo.rotateX(Math.PI / 2);
+          for (let row = 0; row < 3; row++) {
+            for (let i = 0; i < 5 - row; i++) {
+              addFront(
+                new THREE.Mesh(logGeo, woodFurnMat),
+                (i - (4 - row) / 2) * 0.09,
+                0.165 + row * 0.078,
+                -0.08
+              );
+            }
+          }
+          const fireLogGeo = new THREE.CylinderGeometry(0.035, 0.035, doorW * 0.6, 10);
+          fireLogGeo.rotateZ(Math.PI / 2);
+          addFront(new THREE.Mesh(fireLogGeo, woodFurnMat), 0, 0.54, -0.07);
+          for (const [fxOff, fh] of [
+            [-0.15, 0.2],
+            [-0.06, 0.34],
+            [0.04, 0.27],
+            [0.14, 0.18],
+          ]) {
+            addFront(new THREE.Mesh(new THREE.ConeGeometry(0.05, fh, 10), flameMat), fxOff, 0.56 + fh / 2, -0.09);
+            addFront(
+              new THREE.Mesh(new THREE.ConeGeometry(0.026, fh * 0.6, 10), flameCoreMat),
+              fxOff,
+              0.56 + fh * 0.3,
+              -0.055
+            );
+          }
+          const fireLight = new THREE.PointLight(0xff8a3c, 2.4, 4.5, 2);
+          fireLight.position.set(0, 0.8, 0.5);
+          front.add(fireLight);
+          stoveGroup.add(front);
+        }
+
+        const flueY0 = storyFilter === 2 && fp.floor === 1 ? f2BaseY : stoveBaseY + stoveH;
+        const flueTopY = storyFilter === 2 ? fireWallY1 : interiorTopY;
+        const pipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(flueR, flueR, flueTopY - flueY0, 20),
+          stoveSteelMat
+        );
+        pipe.position.set(flue.x, (flueY0 + flueTopY) / 2, flue.y);
+        pipe.castShadow = true;
+        stoveGroup.add(pipe);
+        houseGroup.add(stoveGroup);
+
+        // Insulated chimney above the roof lifts together with the roof
+        const outerR = 0.15;
+        const outerH = 1.35;
+        const chimneyPipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(outerR, outerR, outerH, 20),
+          stoveSteelMat
+        );
+        chimneyPipe.position.set(flue.x, roofY - 0.1 + outerH / 2, flue.y);
+        chimneyPipe.castShadow = true;
+        roofGroup.add(chimneyPipe);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.05, 20), trimMat);
+        cap.position.set(flue.x, roofY - 0.1 + outerH + 0.07, flue.y);
+        roofGroup.add(cap);
+      }
+
+      const effectiveShowRoof = storyFilter === 'all' && showRoof;
+      showRoofRef.current = effectiveShowRoof;
+      roofGroup.position.y = cutawayCurrentRef.current * 5.2;
+      roofGroup.visible = effectiveShowRoof && cutawayCurrentRef.current < 0.96;
+      houseGroup.add(roofGroup);
+      roofGroupRef.current = roofGroup;
+
+      // Scandinavian trees placed nicely outside house + terrace footprint
+      const treeSpots: { dx: number; dz: number; kind: 'birch' | 'pine'; s: number }[] = [
+        { dx: -allBounds.width * 0.5 - 5.2, dz: -4.5, kind: 'birch', s: 1.05 },
+        { dx: -allBounds.width * 0.5 - 6.8, dz: 3.8, kind: 'pine', s: 1.15 },
+        { dx: allBounds.width * 0.5 + 5.8, dz: -3.6, kind: 'pine', s: 1.05 },
+        { dx: allBounds.width * 0.5 + 6.4, dz: 4.5, kind: 'birch', s: 0.95 },
+        { dx: -3.5, dz: -allBounds.depth * 0.5 - 7.8, kind: 'birch', s: 1.1 },
+        { dx: 6.2, dz: -allBounds.depth * 0.5 - 8.4, kind: 'pine', s: 1.25 },
+        { dx: -allBounds.width * 0.5 - 4.0, dz: allBounds.depth * 0.5 + 5.2, kind: 'birch', s: 0.88 },
+      ];
+      treeSpots.forEach((sp, i) => {
+        const tree =
+          sp.kind === 'birch'
+            ? buildBirchTree(sp.s, i)
+            : buildPineTree(sp.s, i);
+        tree.position.set(cx + sp.dx, 0, cz + sp.dz);
+        treesGroup.add(tree);
+      });
+
+      // Aim camera gently only on initial mount
+      if (!hasCenteredRef.current) {
+        hasCenteredRef.current = true;
+        const dist = Math.max(16, houseSpan * 1.42);
+        camera.position.set(cx + dist * 0.78, dist * 0.56, cz + dist * 0.88);
+        controls.target.set(cx, 1.5, cz);
+        controls.update();
+      }
+
+      requestRenderRef.current();
+    }, [project, storyFilter, showRoof]);
+
+    // 3. Apply lighting / sun preset changes
+    useEffect(() => {
+      const scene = sceneRef.current;
+      const key = keyLightRef.current;
+      const hemi = hemiLightRef.current;
+      if (!scene || !key || !hemi) return;
+      const cfg = SUN_CONFIG[sunPreset];
+      scene.background = new THREE.Color(cfg.sky);
+      scene.fog = new THREE.Fog(cfg.fog, 42, 115);
+      key.color.setHex(cfg.sunColor);
+      key.intensity = cfg.sunIntensity;
+      key.position.set(...cfg.sunPos);
+      hemi.color.setHex(cfg.hemiSky);
+      hemi.groundColor.setHex(cfg.hemiGround);
+      hemi.intensity = cfg.hemiIntensity;
+      for (const m of windowGlowMatsRef.current) {
+        m.emissiveIntensity = cfg.interiorGlow;
+      }
+      requestRenderRef.current();
+    }, [sunPreset]);
+
+    // 4. Cutaway roof lift slider
+    useEffect(() => {
+      cutawayTargetRef.current = cutawayPct / 100;
+      requestRenderRef.current();
+    }, [cutawayPct]);
+
+    function goToCamera(preset: CameraPreset) {
+      const { cx, cz, size } = boundsCenterRef.current;
+      const dist = Math.max(16, size * 1.4);
+      if (preset === 'overview') {
+        _camTargetPos.set(cx + dist * 0.78, dist * 0.56, cz + dist * 0.88);
+        _camTargetLook.set(cx, 1.6, cz);
+      } else if (preset === 'entrance') {
+        _camTargetPos.set(cx - dist * 0.25, 4.2, cz - dist * 0.85);
+        _camTargetLook.set(cx, 1.8, cz);
+      } else if (preset === 'garden') {
+        _camTargetPos.set(cx + dist * 0.3, 4.6, cz + dist * 0.92);
+        _camTargetLook.set(cx, 1.6, cz);
+      } else {
+        _camTargetPos.set(cx, dist * 1.35, cz + 0.01);
+        _camTargetLook.set(cx, 0.5, cz);
+      }
+      cameraTransitionRef.current.active = true;
+      requestRenderRef.current();
+    }
+
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-[#D6E4F2]">
+        {/* Isolated WebGL mount container */}
+        <div ref={mountRef} className="w-full h-full" />
+
+        {contextLost && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#F4F5F7] text-[#17191D] p-6 text-center">
+            <div>
+              <p className="font-display text-lg font-semibold">3D-vyn pausades tillfälligt</p>
+              <p className="text-sm text-[#555B66] mt-1">
+                WebGL-kontexten återställs. Prova att ladda om sidan om vyn förblir tom.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Top-left house label + always-visible floor & roof visibility controls */}
+        <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
+          <div className="pointer-events-none px-3 py-1.5 rounded-lg bg-[#17191D]/80 text-white text-xs">
+            <span className="font-semibold">{project.name}</span>
+            <span className="mx-1.5 opacity-55">·</span>
+            <span className="opacity-90">{ROOF_TYPE_LABELS[project.roofType]}</span>
+          </div>
+
+          {twoStory && (
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
+              {(
+                [
+                  ['all', 'Alla plan'],
+                  [1, 'Plan 1'],
+                  [2, 'Plan 2'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={String(mode)}
+                  onClick={() => setStoryFilter(mode)}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                    storyFilter === mode
+                      ? 'bg-[#274C77] text-white'
+                      : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {storyFilter === 'all' && (
+                <>
+                  <div className="h-4 w-px bg-[#E1E4E8] mx-0.5" />
+                  <button
+                    onClick={() => setShowRoof((r) => !r)}
+                    className={`px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                      !showRoof
+                        ? 'bg-[#17191D] text-white'
+                        : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                    }`}
+                  >
+                    {showRoof ? 'Dölj tak' : 'Visa tak'}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Unified Bottom Control Dock (solid/rgba surface — no backdrop-blur over WebGL) */}
+        <div
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center"
+          style={{ maxWidth: 'min(920px, 94vw)' }}
+        >
+          <button
+            onClick={() => setDockCollapsed((c) => !c)}
+            className="mb-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-t-md bg-[#17191D]/85 text-white text-[11px] font-medium hover:bg-[#17191D] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {dockCollapsed ? (
+              <>
+                <ChevronUp className="w-3.5 h-3.5" />
+                Visa kontroller
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-3.5 h-3.5" />
+                Dölj kontroller
+              </>
+            )}
+          </button>
+
+          {!dockCollapsed && (
+            <div className="w-full overflow-x-auto bg-[#FFFFFF]/96 border border-[#DADDE2] rounded-xl shadow-lg px-4 py-3">
+              <div className="flex items-center gap-5 min-w-max">
+                {/* Roof Cutaway Slider */}
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[11px] font-medium text-[#555B66] whitespace-nowrap">
+                    Taklyft
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={cutawayPct}
+                    onChange={(e) => setCutawayPct(Number(e.target.value))}
+                    className="w-20 accent-[#274C77] cursor-pointer"
+                    aria-label="Taklyft genomskärning"
+                  />
+                  <span className="text-[11px] font-mono-tabular text-[#17191D] w-8">
+                    {cutawayPct}%
+                  </span>
+                </div>
+
+                <div className="h-6 w-px bg-[#E1E4E8]" />
+
+                {/* Facade Swatches */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[#555B66] mr-1 whitespace-nowrap">
+                    Fasad
+                  </span>
+                  {(Object.keys(FACADE_META) as FacadeMaterial[]).map((key) => {
+                    const meta = FACADE_META[key];
+                    const active = project.facadeMaterial === key;
+                    return (
+                      <button
+                        key={key}
+                        onClick={() => onChangeFacade(key)}
+                        title={meta.label}
+                        className={`w-6 h-6 rounded-full border-2 transition-transform cursor-pointer ${
+                          active
+                            ? 'border-[#274C77] scale-110'
+                            : 'border-[#CFD4DC] hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: meta.hex }}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="h-6 w-px bg-[#E1E4E8]" />
+
+                {/* Roof Type */}
+                <div className="flex items-center gap-1">
+                  {(['gable', 'shed', 'flat', 'hip'] as RoofType[]).map((rt) => (
+                    <button
+                      key={rt}
+                      onClick={() => onChangeRoof(rt)}
+                      className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                        project.roofType === rt
+                          ? 'bg-[#274C77] text-white'
+                          : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                      }`}
+                    >
+                      {ROOF_TYPE_LABELS[rt].replace(' tak', '')}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="h-6 w-px bg-[#E1E4E8]" />
+
+                {/* Sun presets */}
+                <div className="flex items-center gap-1">
+                  {(Object.keys(SUN_CONFIG) as SunPreset[]).map((sp) => (
+                    <button
+                      key={sp}
+                      onClick={() => setSunPreset(sp)}
+                      className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                        sunPreset === sp
+                          ? 'bg-[#17191D] text-white'
+                          : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                      }`}
+                    >
+                      {SUN_CONFIG[sp].label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="h-6 w-px bg-[#E1E4E8]" />
+
+                {/* Camera Presets */}
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      ['overview', 'Översikt'],
+                      ['entrance', 'Entré'],
+                      ['garden', 'Altan'],
+                      ['top', 'Ovanifrån'],
+                    ] as [CameraPreset, string][]
+                  ).map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      onClick={() => goToCamera(preset)}
+                      className="px-2 py-1 text-[11px] font-medium text-[#17191D] bg-[#F4F5F7] hover:bg-[#E7E9ED] rounded-md whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Floor filter lives in top-left overlay bar */}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+);
