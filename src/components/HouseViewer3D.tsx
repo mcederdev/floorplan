@@ -44,6 +44,7 @@ import {
   hasDiningArea,
   hasSecondFloor,
   isExteriorSide,
+  isMediaWallFreestanding,
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
@@ -2013,7 +2014,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             if (storyFilter === 'all') {
               // Underside, seen where the ground floor continues beneath the wall
               const underside = new THREE.Mesh(
-                new THREE.BoxGeometry(wallThick + 0.05, 0.02, v.depth),
+                new THREE.BoxGeometry(wallThick - 0.02, 0.02, v.depth),
                 intWallMat
               );
               underside.position.set(v.x + v.width, voidBaseY - 0.01, v.y + v.depth / 2);
@@ -2159,6 +2160,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           }
           const ox = -st.width / 2;
           const oz = -st.depth / 2;
+          // The railing follows flight 1 (local west) or flight 2 (local east), whichever side is open
+          const firstFlightSide: WallSide = st.startSide === 'north' ? 'east' : 'west';
+          const railOnSecond =
+            st.glassRailingSide === OPPOSITE_SIDE[firstFlightSide];
+          const railX = railOnSecond ? -ox - 0.04 : ox + 0.04;
 
           // Wide mid-landing (`vilplan`) at local north end (rotates to south SE corner when startSide === 'north')
           const landing = new THREE.Mesh(
@@ -2170,7 +2176,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           landing.receiveShadow = true;
           stairGrp.add(landing);
 
-          // Landing glass railings (local west + north edges)
+          // Landing glass railings (open side + local north edge)
           const lNorth = new THREE.Mesh(new THREE.BoxGeometry(st.width, rH, 0.04), railMat);
           lNorth.position.set(0, midY + rH / 2, oz + 0.04);
           stairGrp.add(lNorth);
@@ -2179,10 +2185,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           stairGrp.add(lNorthCap);
 
           const lWest = new THREE.Mesh(new THREE.BoxGeometry(0.04, rH, landD), railMat);
-          lWest.position.set(ox + 0.04, midY + rH / 2, oz + landD / 2);
+          lWest.position.set(railX, midY + rH / 2, oz + landD / 2);
           stairGrp.add(lWest);
           const lWestCap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, landD + 0.04), trimMat);
-          lWestCap.position.set(ox + 0.04, midY + rH, oz + landD / 2);
+          lWestCap.position.set(railX, midY + rH, oz + landD / 2);
           stairGrp.add(lWestCap);
 
           // Flight 1 (local west side): climbs local south -> north (east north -> south when rotated 180°)
@@ -2206,21 +2212,23 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           str1.rotation.x = slopeAng;
           stairGrp.add(str1);
 
-          // Flight 1 outer glass railing sloping up toward landing
+          // Outer glass railing sloping along the flight on the open side
           const g1Shape = new THREE.Shape();
-          g1Shape.moveTo(0, halfRise);
-          g1Shape.lineTo(runD, 0);
-          g1Shape.lineTo(runD, rH);
-          g1Shape.lineTo(0, halfRise + rH);
+          const riseAtLanding = railOnSecond ? 0 : halfRise;
+          const riseAtEnd = halfRise - riseAtLanding;
+          g1Shape.moveTo(0, riseAtLanding);
+          g1Shape.lineTo(runD, riseAtEnd);
+          g1Shape.lineTo(runD, riseAtEnd + rH);
+          g1Shape.lineTo(0, riseAtLanding + rH);
           g1Shape.closePath();
           const g1Geo = new THREE.ExtrudeGeometry(g1Shape, { depth: 0.04, bevelEnabled: false });
           g1Geo.rotateY(-Math.PI / 2);
-          g1Geo.translate(ox + 0.06, stairBaseY, oz + landD);
+          g1Geo.translate(railX + 0.02, railOnSecond ? midY : stairBaseY, oz + landD);
           stairGrp.add(new THREE.Mesh(g1Geo, railMat));
 
           const hr1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, slopeLen + 0.06), trimMat);
-          hr1.position.set(ox + 0.04, stairBaseY + halfRise / 2 + rH, oz + landD + runD / 2);
-          hr1.rotation.x = slopeAng;
+          hr1.position.set(railX, (railOnSecond ? midY : stairBaseY) + halfRise / 2 + rH, oz + landD + runD / 2);
+          hr1.rotation.x = railOnSecond ? -slopeAng : slopeAng;
           stairGrp.add(hr1);
 
           // Flight 2 (local east side): climbs landing -> Floor 2 (west south -> north when rotated 180°)
@@ -2262,8 +2270,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           for (const [px, py, pz] of [
             [ox + 0.04, midY, oz + 0.04],
             [-ox - 0.04, midY, oz + 0.04],
-            [ox + 0.04, midY, oz + landD],
-            [ox + 0.04, stairBaseY, -oz],
+            [railX, midY, oz + landD],
+            [railX, railOnSecond ? stairTopY : stairBaseY, -oz],
             [0, midY, oz + landD],
             [0, stairTopY, -oz],
           ] as [number, number, number][]) {
@@ -2768,14 +2776,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       for (const m of project.mediaWalls ?? []) {
         if (storyFilter !== 'all' && storyFilter !== m.floor) continue;
         const n = SIDE_NORMAL[m.facing];
-        const wall = new THREE.Mesh(
-          new THREE.BoxGeometry(m.length, ceilingH, MEDIA_WALL_THICK),
-          intWallMat
-        );
-        wall.position.set(0, ceilingH / 2, -MEDIA_WALL_THICK / 2);
-        wall.receiveShadow = true;
         const corner = buildMediaCorner(m, getMediaLayout(m), furniture);
-        corner.add(wall);
+        if (isMediaWallFreestanding(project, m)) {
+          const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(m.length, ceilingH, MEDIA_WALL_THICK),
+            intWallMat
+          );
+          wall.position.set(0, ceilingH / 2, -MEDIA_WALL_THICK / 2);
+          wall.receiveShadow = true;
+          corner.add(wall);
+        }
         corner.position.set(m.x, floorBase(m.floor), m.y);
         corner.rotation.y = Math.atan2(n.x, n.y);
         houseGroup.add(corner);
