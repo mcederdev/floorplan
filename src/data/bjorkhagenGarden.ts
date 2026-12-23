@@ -16,11 +16,10 @@ const ENTRIES: Entry[] = [
   ['lounger', 16.0, 2.0, 'n'],
   ['parasol', 15.25, 2.1, 'n', 2.5],
   ['pool-ladder', 17.05, -1.2, 'w'],
-  ['outdoor-shower', 6.75, 1.4, 'e'],
+  ['outdoor-shower', 7.05, 1.4, 'e'],
   ['planter', 6.8, -0.6, 'e', 1.4, 0.5],
   ['planter', 18.65, -0.6, 'w', 1.4, 0.5],
-  ['deck-step', 7.3, -4.72, 'n', 1.7],
-  ['deck-step', 18.1, -4.72, 'n', 1.7],
+  ['deck-step', 3.78, 2.95, 'w', 1.1],
   ['deck-step', 6.17, -2.6, 'w', 1.6],
   // Fire pit on gravel, west of the pool
   ['fire-pit', 1.6, -3.0, 's'],
@@ -42,7 +41,7 @@ const ENTRIES: Entry[] = [
   ['fruit-tree', 24.2, -4.6, 's', 3.2],
   ['fruit-tree', 20.6, -12.0, 's', 3.2],
   ['maple', 20.1, 6.6, 's', 2.0],
-  ['maple', 5.2, 1.55, 's', 1.7],
+  ['maple', 5.0, 0.7, 's', 1.7],
   ['pine', -8.6, 3.4, 's', 3.4],
   ['pine', -10.2, 8.6, 's', 3.6],
   ['birch', -9.4, -9.8, 's', 3.8],
@@ -89,6 +88,8 @@ export const BJORKHAGEN_GARDEN: Garden = {
   ...PLOT,
   areas: [
     { id: 'tr-soldack', kind: 'deck', label: 'Soldäck', x: 6.4, y: -4.5, width: 12.6, depth: 8 },
+    // Från poolen till dörren mot badrummet
+    { id: 'tr-dack-dorr', kind: 'deck', x: 4.0, y: 2.35, width: 2.4, depth: 1.25 },
     { id: 'tr-pool', kind: 'pool', label: 'Pool', x: 8.0, y: -3.0, width: 9.4, depth: 3.6 },
     { id: 'tr-eldplats', kind: 'gravel', label: 'Eldplats', x: -1.5, y: -5.6, width: 5.7, depth: 5.2 },
     { id: 'tr-infart', kind: 'paving', label: 'Infart', x: -8.2, y: 22.0, width: 6.0, depth: 5.0 },
@@ -97,11 +98,19 @@ export const BJORKHAGEN_GARDEN: Garden = {
     { id: 'tr-carport', kind: 'carport', label: 'Carport', x: -8.2, y: 11.4, width: 6.0, depth: 10.6, facing: 'south', screen: 'west', storage: 5.0, storageLabel: 'Verkstad' },
     { id: 'tr-rabatt-pool', kind: 'bed', planting: 'grasses', x: 8.5, y: -5.7, width: 8.4, depth: 1.15 },
     { id: 'tr-rabatt-ost', kind: 'bed', planting: 'flowers', x: 19.1, y: -4.5, width: 1.4, depth: 12.1 },
-    { id: 'tr-rabatt-vast', kind: 'bed', planting: 'shrubs', x: 4.4, y: -1.4, width: 1.9, depth: 3.7 },
+    { id: 'tr-rabatt-vast', kind: 'bed', planting: 'shrubs', x: 4.4, y: -1.4, width: 1.9, depth: 3.55 },
     { id: 'tr-rabatt-ostfasad', kind: 'bed', planting: 'grasses', x: 19.2, y: 8.0, width: 0.9, depth: 8.0 },
     { id: 'tr-rabatt-soder', kind: 'bed', planting: 'lavender', x: 6.8, y: 16.4, width: 12.2, depth: 1.0 },
     { id: 'tr-rabatt-entre', kind: 'bed', planting: 'flowers', x: 0.2, y: 14.6, width: 2.9, depth: 1.0 },
     { id: 'tr-rabatt-vastfasad', kind: 'bed', planting: 'shrubs', x: -1.15, y: 5.8, width: 1.0, depth: 8.4 },
+  ],
+  // Glas runt hela soldäcket, och en grind vid foten av trappan till jacuzzin
+  fences: [
+    { id: 'st-altan', x: 6.45, y: 3.42, width: 12.5, depth: 0, gates: [{ offset: 6.6, width: 1.2 }] },
+    { id: 'st-ost', x: 18.95, y: -4.45, width: 0, depth: 7.87 },
+    { id: 'st-norr', x: 6.45, y: -4.45, width: 12.5, depth: 0 },
+    { id: 'st-vast', x: 6.45, y: -4.45, width: 0, depth: 7.87, gates: [{ offset: 1.35, width: 1.0 }, { offset: 6.8, width: 1.0 }] },
+    { id: 'st-jacuzzi', x: -1.2, y: -0.5, width: 1.2, depth: 0, gates: [{ offset: 0, width: 1.2 }] },
   ],
   furniture: ENTRIES.map(([kind, x, y, facing, width, depth, color]) => ({
     kind,

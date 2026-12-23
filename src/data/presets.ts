@@ -12,7 +12,7 @@ const BJORKHAGEN = furnishBjorkhagen({
   name: 'Villa Björkhagen',
   style: 'Liggande L-villa i 2 plan',
   description:
-    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, pool och utekök i söderläge, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, inhägnad pool och utekök i söderläge, solskydd på glas och takfönster, öppen rak trappa längs ytterväggen, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
   roofType: 'gable',
   roofPitchDeg: 22,
   ceilingHeight: 2.7,
@@ -35,10 +35,9 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'oak',
       openPlanSides: ['west'],
       openings: [
-        // Ett fönster mellan hörnkaminen och trappan, ett söder om trappan
-        { id: 'op-1', side: 'east', type: 'window', offset: 1.6, width: 1.6 },
+        // Mellan hörnkaminen och trappan är väggen fönsterlös för tv:n
         { id: 'op-1b', side: 'east', type: 'window', offset: 7.0, width: 1.2 },
-        // Väster om fönstret är söderväggen fönsterlös för tv:n
+        // Väster om fönstret står bokhyllorna
         { id: 'op-3b', side: 'south', type: 'window', offset: 4.7, width: 2.2 },
       ],
     },
@@ -118,7 +117,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'oak',
       openings: [
         { id: 'op-13', side: 'east', type: 'window', offset: 1.0, width: 1.8 },
-        { id: 'op-15', side: 'north', type: 'window', offset: 0.6, width: 1.2 },
+        // Glasdörr från poolen, raka vägen till badrummet
+        { id: 'op-15', side: 'north', type: 'sliding-door', offset: 0.35, width: 1.4 },
       ],
     },
     {
@@ -275,7 +275,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       floor: 2,
       x: 11.0,
       y: 9.9,
-      width: 5.8,
+      width: 6.8,
       depth: 1.2,
       floorFinish: 'oak',
       openSides: ['north'],
@@ -289,7 +289,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       floor: 2,
       x: 11.0,
       y: 11.1,
-      width: 5.8,
+      width: 6.8,
       depth: 3.3,
       floorFinish: 'oak',
       openings: [
@@ -302,9 +302,9 @@ const BJORKHAGEN = furnishBjorkhagen({
       name: 'Trapphall',
       type: 'hallway',
       floor: 2,
-      x: 16.8,
+      x: 17.8,
       y: 9.9,
-      width: 2.2,
+      width: 1.2,
       depth: 1.2,
       floorFinish: 'oak',
       openSides: ['north'],
@@ -330,12 +330,14 @@ const BJORKHAGEN = furnishBjorkhagen({
   staircases: [
     {
       id: 'vb-stair',
-      x: 16.8,
+      // Rak och öppen trappa längs ytterväggen, de nedersta stegen går in under plan 2
+      x: 17.8,
       y: 11.1,
-      width: 2.2,
-      depth: 3.3,
-      shape: 'u-turn',
-      startSide: 'north',
+      width: 1.2,
+      depth: 3.9,
+      wellLength: 3.3,
+      shape: 'straight',
+      startSide: 'south',
       glassRailingSide: 'west',
     },
   ],
@@ -392,24 +394,26 @@ const BJORKHAGEN = furnishBjorkhagen({
     { id: 'tf-master-2', x: 4.8, y: 12.2, width: 0.94, depth: 1.3 },
   ],
   // På den fönsterlösa delen av vardagsrummets söderyttervägg
+  shading: { glassWalls: true, skylights: true, pergola: true },
   mediaWalls: [
     {
       id: 'vb-tv',
       label: 'Tv-vägg',
       floor: 1,
-      x: 14.2,
-      y: 16.06,
-      length: 3.6,
-      facing: 'north',
+      // I rät vinkel mot glasväggen, så att den inte speglas i skärmen
+      x: 18.86,
+      y: 10.4,
+      length: 2.8,
+      facing: 'west',
       screenInches: 75,
       surround: true,
-      seatDistance: 2.75,
+      seatDistance: 3.4,
     },
   ],
   terraces: [
     {
       id: 'vb-terrace',
-      label: 'Altan med pergola',
+      label: 'Altan med pergola och markis',
       floor: 1,
       x: 6.4,
       y: 3.5,

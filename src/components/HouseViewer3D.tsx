@@ -57,6 +57,8 @@ import {
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
+  getFirstFlight,
+  getStairwell,
   getStairwellWalls,
   subtractRects,
 } from '../utils/geometry';
@@ -83,6 +85,7 @@ import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { buildTerraceStairs } from '../utils/terraceStairs3d';
+import { buildAwning, buildGlassShade, createScreenMaterial } from '../utils/shading3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
@@ -371,6 +374,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [tourStep, setTourStep] = useState<number | null>(null);
     const tourRef = useRef(false);
     tourRef.current = tourStep !== null;
+    // Sun shading is rolled up until it is asked for
+    const [shadesDown, setShadesDown] = useState(false);
+    const shadesDownRef = useRef(false);
+    const shadesRef = useRef<THREE.Object3D[]>([]);
     const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
@@ -713,6 +720,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       // Boards of the same size on every ground-level deck, whatever shape it has
       const outdoorDeckTex = createDeckTexture(maxAniso);
       outdoorDeckTex.repeat.set(1 / 1.7, 1 / 1.7);
+      const screenMat = createScreenMaterial();
       const outdoorDeckMat = new THREE.MeshStandardMaterial({ map: outdoorDeckTex, color: 0xc2a88c, roughness: 0.8 });
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0xaecae0,
@@ -2090,6 +2098,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             rafter.castShadow = true;
             houseGroup.add(rafter);
           }
+          if (project.shading?.pergola) {
+            houseGroup.add(buildAwning(t, !isTerraceSouth(project, t), deckH + postH - 0.02));
+          }
         }
       }
 
@@ -2265,12 +2276,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
         // Enclose upper-level exterior perimeter walls of any stairwell extending outside Floor 2 rooms/voids (e.g. SE corner)
         for (const st of project.staircases ?? []) {
+          const well = getStairwell(st);
           const swBaseY = plinthH + ceilingH + floorSlabH;
           const swMidY = swBaseY + ceilingH / 2;
           for (const side of getStairwellWalls(project, st)) {
             const across = side === 'north' || side === 'south';
-            const x = side === 'east' ? st.x + st.width : side === 'west' ? st.x : st.x + st.width / 2;
-            const z = side === 'south' ? st.y + st.depth : side === 'north' ? st.y : st.y + st.depth / 2;
+            const x = side === 'east' ? well.x + well.width : side === 'west' ? well.x : well.x + well.width / 2;
+            const z = side === 'south' ? well.y + well.depth : side === 'north' ? well.y : well.y + well.depth / 2;
             const place = (size: [number, number, number], y: number, material: THREE.Material) => {
               const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
               mesh.position.set(x, y, z);
@@ -2279,18 +2291,18 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             };
             const wall = place(
               across
-                ? [st.width + wallThick * 0.5, ceilingH, wallThick]
-                : [wallThick, ceilingH, st.depth + wallThick * 0.5],
+                ? [well.width + wallThick * 0.5, ceilingH, wallThick]
+                : [wallThick, ceilingH, well.depth + wallThick * 0.5],
               swMidY,
               extWallMat
             );
             wall.castShadow = true;
             wall.receiveShadow = true;
-            const from = across ? st.x : st.y;
-            addLining(side, across ? z : x, from, from + (across ? st.width : st.depth), swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
+            const from = across ? well.x : well.y;
+            addLining(side, across ? z : x, from, from + (across ? well.width : well.depth), swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
             if (across) continue;
             // Tall daylight window in the wall along the stairs
-            const length = Math.min(1.2, st.depth - 0.8);
+            const length = Math.min(1.2, well.depth - 0.8);
             place([wallThick + 0.08, 1.48, length + 0.14], swBaseY + 1.52, trimMat);
             place([wallThick + 0.12, 1.38, length], swBaseY + 1.52, glassMat);
           }
@@ -2349,7 +2361,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           const ox = -st.width / 2;
           const oz = -st.depth / 2;
           // The railing follows flight 1 (local west) or flight 2 (local east), whichever side is open
-          const firstFlightSide: WallSide = st.startSide === 'north' ? 'east' : 'west';
+          const firstFlightSide = getFirstFlight(st);
+          // Built with flight 1 to the local west, mirrored when it should be on the other half
+          if (firstFlightSide !== (st.startSide === 'north' ? 'east' : 'west')) stairGrp.scale.x = -1;
           const railOnSecond =
             st.glassRailingSide === OPPOSITE_SIDE[firstFlightSide];
           const railX = railOnSecond ? -ox - 0.04 : ox + 0.04;
@@ -2472,20 +2486,22 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           continue;
         }
 
-        const numSteps = 15;
+        const numSteps = Math.max(12, Math.round(totalRise / 0.185));
         const verticalRun = st.startSide === 'north' || st.startSide === 'south';
         const goesSouth = st.startSide === 'north';
         const runLen = verticalRun ? st.depth : st.width;
         const stepDepth = runLen / numSteps;
         const stepRise = totalRise / numSteps;
 
+        // Open risers for a light staircase, with thick treads that leave less than 10 cm between them
+        const treadH = Math.max(0.05, stepRise - 0.095);
         for (let i = 0; i < numSteps; i++) {
-          const yStep = stairBaseY + (i + 0.5) * stepRise;
+          const yStep = stairBaseY + (i + 1) * stepRise - treadH / 2;
           const t = (i + 0.5) / numSteps;
           const tread = new THREE.Mesh(
             verticalRun
-              ? new THREE.BoxGeometry(st.width - 0.08, 0.06, stepDepth * 1.06)
-              : new THREE.BoxGeometry(stepDepth * 1.06, 0.06, st.depth - 0.08),
+              ? new THREE.BoxGeometry(st.width - 0.08, treadH, stepDepth * 1.06)
+              : new THREE.BoxGeometry(stepDepth * 1.06, treadH, st.depth - 0.08),
             woodFurnMat
           );
           if (verticalRun) {
@@ -2501,27 +2517,23 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           houseGroup.add(tread);
         }
 
-        // Diagonal steel center stringer beam under treads
+        // Slim steel stringers along both ends of the treads
         if (verticalRun) {
           const slopeLen = Math.hypot(st.depth, totalRise);
           const slopeAng = Math.atan2(totalRise, st.depth);
-          const stringer = new THREE.Mesh(
-            new THREE.BoxGeometry(0.14, 0.22, slopeLen),
-            trimMat
-          );
-          stringer.position.set(
-            st.x + st.width / 2,
-            stairBaseY + totalRise / 2 - 0.14,
-            st.y + st.depth / 2
-          );
-          // Positive Z going south climbs UP when rotated around X by negative slopeAng
-          stringer.rotation.x = goesSouth ? -slopeAng : slopeAng;
-          stringer.castShadow = true;
-          houseGroup.add(stringer);
+          for (const x of [st.x + 0.03, st.x + st.width - 0.03]) {
+            const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, slopeLen - 0.1), trimMat);
+            stringer.position.set(x, stairBaseY + totalRise / 2, st.y + st.depth / 2);
+            // Positive Z going south climbs UP when rotated around X by negative slopeAng
+            stringer.rotation.x = goesSouth ? -slopeAng : slopeAng;
+            stringer.castShadow = true;
+            houseGroup.add(stringer);
+          }
 
           // Continuous sloping glass balustrade railing down open side (connects into Floor 2 gallery railing!)
           if (st.glassRailingSide === 'west' || st.glassRailingSide === 'east') {
-            const rx = st.glassRailingSide === 'west' ? st.x + 0.04 : st.x + st.width - 0.04;
+            // Stands on the treads, clear of a wall along the opening upstairs
+            const rx = st.glassRailingSide === 'west' ? st.x + 0.1 : st.x + st.width - 0.1;
             const rH = 1.05;
             const zStart = goesSouth ? st.y : st.y + st.depth;
             const zEnd = goesSouth ? st.y + st.depth : st.y;
@@ -2768,6 +2780,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           frame: trimMat,
           lining: intWallMat,
           glass: clearGlassMat,
+          shade: project.shading?.skylights ? screenMat : undefined,
         });
         if (skylight) roofGroup.add(skylight);
       }
@@ -2981,6 +2994,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       glassPanelsRef.current = [];
       if (storyFilter !== 2) {
         for (const w of project.glassWalls ?? []) {
+          if (project.shading?.glassWalls) houseGroup.add(buildGlassShade(w, trimMat, screenMat));
           const inward = w.facing === 'north' ? 1 : -1;
           const depth = getPocketDepth(w);
           const [p0, p1] = getPocketSpan(w);
@@ -3103,6 +3117,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       houseGroup.add(roofGroup);
       roofGroupRef.current = roofGroup;
 
+      shadesRef.current = [];
+      houseGroup.traverse((o) => {
+        if (!o.userData.shade) return;
+        o.visible = shadesDownRef.current;
+        shadesRef.current.push(o);
+      });
+
       // Scandinavian trees placed nicely outside house + terrace footprint
       const treeSpots: { dx: number; dz: number; kind: 'birch' | 'pine'; s: number }[] = [
         { dx: -allBounds.width * 0.5 - 5.2, dz: -4.5, kind: 'birch', s: 1.05 },
@@ -3177,6 +3198,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     }, [cutawayPct]);
 
     useEffect(() => {
+      shadesDownRef.current = shadesDown;
+      for (const o of shadesRef.current) o.visible = shadesDown;
+      requestRenderRef.current();
+    }, [shadesDown]);
+
+    useEffect(() => {
       glassTargetRef.current = glassPct / 100;
       requestRenderRef.current();
     }, [glassPct]);
@@ -3193,6 +3220,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       x: glassX,
       width: Math.max(...glassRow.map((w) => w.x + w.width)) - glassX,
     };
+    const hasShading = Boolean(
+      (project.shading?.glassWalls && glassWall) ||
+        (project.shading?.skylights && project.skylights?.length) ||
+        (project.shading?.pergola && project.terraces.some((t) => t.hasPergola))
+    );
     const upperVoid = twoStory ? project.voids?.[0] : undefined;
 
     const entrySide = project.rooms
@@ -3491,6 +3523,26 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               >
                 Öppen
               </button>
+            </div>
+          )}
+
+          {hasShading && (
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
+              <span className="pl-2 pr-1 text-[11px] font-medium text-[#555B66] whitespace-nowrap">
+                Solskydd
+              </span>
+              {[false, true].map((down) => (
+                <button
+                  key={String(down)}
+                  onClick={() => setShadesDown(down)}
+                  aria-pressed={shadesDown === down}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer transition-colors ${
+                    shadesDown === down ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                  }`}
+                >
+                  {down ? 'Nere' : 'Uppe'}
+                </button>
+              ))}
             </div>
           )}
         </div>

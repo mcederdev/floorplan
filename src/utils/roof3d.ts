@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markShade } from './shading3d';
 import type { HouseProject, Skylight } from '../types/architecture';
 import type { RoofModel, RoofWing } from './geometry';
 import { getSkylightHeights, WALL_THICK } from './geometry';
@@ -33,7 +34,7 @@ export function buildSkylight(
   model: RoofModel,
   roofType: HouseProject['roofType'],
   s: Skylight,
-  mats: { frame: THREE.Material; lining: THREE.Material; glass: THREE.Material }
+  mats: { frame: THREE.Material; lining: THREE.Material; glass: THREE.Material; shade?: THREE.Material }
 ): THREE.Group | null {
   const h = getSkylightHeights(model, roofType, s);
   if (!h) return null;
@@ -63,6 +64,12 @@ export function buildSkylight(
     add([w + 0.12, 0.07, 0.09], [0, 0.145, side * (d / 2 + 0.015)], mats.frame);
   }
   add([w, 0.02, d], [0, 0.14, 0], mats.glass);
+  // Outdoor screen, only where the roof slopes south towards the sun
+  if (mats.shade && h.sw < h.nw - 0.02) {
+    add([w + 0.08, 0.09, 0.1], [0, 0.215, -d / 2 + 0.03], mats.frame);
+    add([w - 0.02, 0.01, d], [0, 0.195, 0], mats.shade);
+    markShade(g.children[g.children.length - 1]);
+  }
   return g;
 }
 

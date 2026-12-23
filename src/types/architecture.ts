@@ -176,6 +176,10 @@ export interface Staircase {
   shape?: 'straight' | 'u-turn';
   /** Which end starts on Floor 1 going up toward Floor 2 */
   startSide: WallSide;
+  /** Straight stairs: length of the opening in the upper floor, from the top step, when it is shorter than the stairs */
+  wellLength?: number;
+  /** U-turn stairs: the half with the first flight, otherwise east from the north and west from the south */
+  firstFlight?: 'west' | 'east';
   /** Exposed side that receives a sloping glass balustrade railing */
   glassRailingSide?: WallSide;
 }
@@ -291,6 +295,27 @@ export interface GardenArea {
   storageLabel?: string;
 }
 
+/** Child-safe glass fence: a straight line, so either `width` or `depth` is 0 */
+export interface GardenFence {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** Self-closing gates; `offset` runs from the west or north end */
+  gates?: { offset: number; width: number }[];
+}
+
+/** Outdoor sun shading that can be drawn over the glass */
+export interface SunShading {
+  /** Screens in front of the sliding glass walls */
+  glassWalls?: boolean;
+  /** Screens on the skylights that slope towards the sun */
+  skylights?: boolean;
+  /** Awning under the rafters of the pergola */
+  pergola?: boolean;
+}
+
 /** The plot around the house: lawn, areas on it and what stands there */
 export interface Garden {
   x: number;
@@ -298,6 +323,7 @@ export interface Garden {
   width: number;
   depth: number;
   areas: GardenArea[];
+  fences?: GardenFence[];
   /** Trees, outdoor furniture and lights, from the north-west corner of the plot */
   furniture?: Furnishing[];
 }
@@ -322,6 +348,7 @@ export interface HouseProject {
   mediaWalls?: MediaWall[];
   glassWalls?: GlassWall[];
   skylights?: Skylight[];
+  shading?: SunShading;
   updatedAt: string;
 }
 
