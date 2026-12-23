@@ -296,12 +296,18 @@ export default function App() {
     showToast((await saveFile(`${name}${filename}`, data)) ? message : 'Filen sparades inte');
   }
 
-  function handleExportSvg() {
-    if (activeTab !== 'plan') {
-      setActiveTab('plan');
-      showToast('Växla till Planritning och klicka exportera SVG igen');
-      return;
-    }
+  /** Opens the view that is exported, unless it is already open, and waits until it has been drawn */
+  async function openForExport(tab: 'plan' | 'model3d', settle: number) {
+    if (activeTab === tab) return;
+    const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    setActiveTab(tab);
+    const view = tab === 'plan' ? planRef : viewer3dRef;
+    for (let i = 0; i < 40 && !view.current; i++) await wait(100);
+    await wait(settle);
+  }
+
+  async function handleExportSvg() {
+    await openForExport('plan', 200);
     const markup = planRef.current?.getSvgMarkup();
     if (!markup) {
       showToast('Kunde inte skapa SVG-fil');
@@ -311,12 +317,8 @@ export default function App() {
     void download(`-plan-${activeFloor}.svg`, blob, 'Planritning nedladdad (SVG)');
   }
 
-  function handleExportPng3d() {
-    if (activeTab !== 'model3d') {
-      setActiveTab('model3d');
-      showToast('Öppnade 3D-modellen — klicka 3D-bild PNG igen');
-      return;
-    }
+  async function handleExportPng3d() {
+    await openForExport('model3d', 800);
     const dataUrl = viewer3dRef.current?.captureSnapshot();
     if (!dataUrl) {
       showToast('Kunde inte ta bild av 3D-vyn');

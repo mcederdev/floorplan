@@ -74,6 +74,8 @@ export function calcTotalArea(project: HouseProject): {
   boa: number;
   bya: number;
   terraceArea: number;
+  /** Carports count towards the built area of the plot, but are not part of the house */
+  carportArea: number;
   ridgeHeight: number;
   floor1Area: number;
   floor2Area: number;
@@ -95,6 +97,9 @@ export function calcTotalArea(project: HouseProject): {
     boa: Math.round(boa),
     bya: Math.round(floor1Area * 1.06), // approx exterior wall thickness allowance
     terraceArea: Math.round(terraceArea),
+    carportArea: Math.round(
+      (project.garden?.areas ?? []).filter((a) => a.kind === 'carport').reduce((sum, a) => sum + a.width * a.depth, 0)
+    ),
     ridgeHeight: Number(getRoofModel(project).ridgeY.toFixed(2)),
     floor1Area: Math.round(floor1Area),
     floor2Area: Math.round(floor2Area),

@@ -85,7 +85,8 @@ export function AreaSchedule({
               {stats.bya} m²
             </div>
             <div className="text-[11px] text-[#7A818C] mt-0.5 tabular-nums">
-              Inkl. ytterväggar · Altan {stats.terraceArea} m²
+              Inkl. ytterväggar · Altaner {stats.terraceArea} m²
+              {stats.carportArea > 0 && ` · Carport ${stats.carportArea} m² tillkommer`}
             </div>
           </div>
 
@@ -105,7 +106,7 @@ export function AreaSchedule({
               {formatSEK(cost.total)}
             </div>
             <div className="text-[11px] text-[#7A818C] mt-0.5 tabular-nums">
-              ca {cost.perSqm.toLocaleString('sv-SE')} kr/m² (exkl. tomt)
+              ca {cost.perSqm.toLocaleString('sv-SE')} kr/m². Tomt{project.garden ? ', pool, trädgård och carport' : ''} ingår inte
             </div>
           </div>
         </div>
