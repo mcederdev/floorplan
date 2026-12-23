@@ -30,6 +30,7 @@ import {
   PORCH_DEPTH,
   SIDE_NORMAL,
 } from '../utils/geometry';
+import { getDeckHeight } from '../utils/garden';
 
 interface ElevationViewProps {
   project: HouseProject;
@@ -478,20 +479,21 @@ function buildFacade(project: HouseProject, side: WallSide) {
         });
       });
     } else {
-      const beam = 0.26 + project.ceilingHeight - 0.1;
+      const deckTop = getDeckHeight(project);
+      const beam = deckTop + project.ceilingHeight - 0.1;
       const cols = Math.max(2, Math.round((v1 - v0) / 5.4) + 1);
       parts.push({
         near: near + 0.03,
         el: (
           <g key={t.id}>
-            {rect('d', v0, v1, 0, 0.26, wood)}
+            {rect('d', v0, v1, 0, deckTop, wood)}
             {t.hasPergola && (
               <>
                 {Array.from({ length: cols }, (_, k) => {
                   const p = v0 + 0.15 + ((v1 - v0 - 0.3) * k) / (cols - 1);
                   // End view: only the outer row of posts, the other end rests on the house
                   if (!horizontal && k !== (isTerraceSouth(project, t) ? cols - 1 : 0)) return null;
-                  return rect(`p${k}`, p - 0.08, p + 0.08, 0.26, beam, { fill: trim, stroke: line, strokeWidth: 0.6 });
+                  return rect(`p${k}`, p - 0.08, p + 0.08, deckTop, beam, { fill: trim, stroke: line, strokeWidth: 0.6 });
                 })}
                 {rect('b', v0, v1, beam - 0.1, beam + 0.19, horizontal ? { fill: trim, stroke: line, strokeWidth: 0.6 } : wood)}
               </>

@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getSeats, type PlacedFurnishing } from './furnishings';
+import { Piece, mergePieces, shade, type Vec3 } from './piece3d';
+import { addTree } from './plants3d';
 
-type Vec3 = [number, number, number];
-type Finish = 'matte' | 'gloss' | 'metal' | 'glass' | 'glow';
 
 const OAK = '#C49A6C';
 const WALNUT = '#7A5638';
@@ -20,48 +19,6 @@ const LEAVES = ['#4F7347', '#6A8B57', '#3F6240'];
 const LIGHT = '#FFE3AE';
 
 const TURN = { south: 0, east: Math.PI / 2, north: Math.PI, west: -Math.PI / 2 } as const;
-
-/**
- * Collects simple coloured shapes for one piece of furniture. The piece stands with its middle at
- * the origin, its back towards -z and its front towards +z.
- */
-class Piece {
-  readonly parts: { geometry: THREE.BufferGeometry; color: string; finish: Finish }[] = [];
-
-  add(geometry: THREE.BufferGeometry, color: string, at: Vec3, finish: Finish = 'matte', turn: Vec3 = [0, 0, 0]) {
-    const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-    flat.applyMatrix4(
-      new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at)
-    );
-    this.parts.push({ geometry: flat, color, finish });
-  }
-  box(color: string, size: Vec3, at: Vec3, finish?: Finish, turn?: Vec3) {
-    this.add(new THREE.BoxGeometry(...size), color, at, finish, turn);
-  }
-  /** Box with soft edges, for textiles and upholstery */
-  soft(color: string, size: Vec3, at: Vec3, turn?: Vec3) {
-    const radius = Math.min(0.06, Math.min(...size) * 0.42);
-    this.add(new RoundedBoxGeometry(...size, 2, radius), color, at, 'matte', turn);
-  }
-  tube(color: string, top: number, bottom: number, height: number, at: Vec3, finish?: Finish, turn?: Vec3) {
-    this.add(new THREE.CylinderGeometry(top, bottom, height, 16), color, at, finish, turn);
-  }
-  ball(color: string, radius: number, at: Vec3, finish?: Finish, scale: Vec3 = [1, 1, 1]) {
-    this.add(new THREE.SphereGeometry(radius, 12, 9).scale(...scale), color, at, finish);
-  }
-  legs(color: string, w: number, d: number, height: number, thick = 0.04) {
-    for (const x of [-1, 1]) {
-      for (const z of [-1, 1]) {
-        this.box(color, [thick, height, thick], [x * (w / 2 - thick), height / 2, z * (d / 2 - thick)]);
-      }
-    }
-  }
-}
-
-const shade = (color: string, amount: number) => {
-  const c = new THREE.Color(color);
-  return `#${c.lerp(new THREE.Color(amount > 0 ? '#ffffff' : '#000000'), Math.abs(amount)).getHexString()}`;
-};
 
 function addChair(p: Piece, x: number, z: number, turn: number) {
   const cos = Math.cos(turn);
@@ -705,28 +662,140 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.add(new THREE.CylinderGeometry(d * 0.42, d * 0.42, w * 0.56, 20, 1, false, 0, Math.PI), '#17191C', [0, 1.0, 0], 'gloss', [0, 0, Math.PI / 2]);
       p.box(STEEL, [w * 0.4, 0.02, 0.03], [0, 1.1, d * 0.42], 'metal');
       break;
+    case 'outdoor-kitchen': {
+      // Slate-coloured base with a stone top that turns down over both ends
+      const base = '#4B4A46';
+      const top = '#CFC8BC';
+      const front = '#8C6544';
+      p.box(base, [w - 0.08, 0.82, d - 0.06], [0, 0.45, -0.02]);
+      p.box(DARK, [w - 0.1, 0.08, d - 0.12], [0, 0.04, -0.03]);
+      p.box(top, [w, 0.06, d + 0.04], [0, 0.9, 0]);
+      for (const s of [-1, 1]) p.box(top, [0.06, 0.9, d + 0.04], [s * (w / 2 - 0.03), 0.45, 0]);
+      // Slatted doors in thermowood
+      const doors = Math.max(3, Math.round(w / 0.62));
+      const dw = (w - 0.16) / doors;
+      for (let i = 0; i < doors; i++) {
+        const x = -w / 2 + 0.08 + dw * (i + 0.5);
+        for (let k = 0; k < 7; k++) {
+          p.box(k % 2 ? front : shade(front, 0.08), [dw - 0.02, 0.098, 0.022], [x, 0.14 + k * 0.106, d / 2 - 0.04]);
+        }
+        p.box(STEEL, [0.014, 0.2, 0.025], [x + (i % 2 ? -1 : 1) * (dw / 2 - 0.05), 0.66, d / 2 - 0.015], 'metal');
+      }
+      // Gas grill with its hood closed, sunk into the top
+      const gx = -w * 0.2;
+      p.box('#1B1D21', [0.92, 0.28, 0.03], [gx, 0.75, d / 2 - 0.02], 'gloss');
+      for (let i = 0; i < 4; i++) {
+        p.tube(STEEL, 0.024, 0.026, 0.035, [gx - 0.3 + i * 0.2, 0.8, d / 2 + 0.01], 'metal', [Math.PI / 2, 0, 0]);
+      }
+      p.box(STEEL, [0.94, 0.06, d - 0.08], [gx, 0.955, 0], 'metal');
+      p.add(new THREE.CylinderGeometry(d * 0.38, d * 0.38, 0.88, 24, 1, false, -Math.PI / 2, Math.PI), '#2A2D32', [gx, 0.98, -0.02], 'metal', [0, 0, Math.PI / 2]);
+      p.tube(STEEL, 0.014, 0.014, 0.7, [gx, 1.1, d * 0.37], 'metal', [0, 0, Math.PI / 2]);
+      p.tube(WHITE, 0.035, 0.035, 0.012, [gx, 1.14, d * 0.29], 'gloss', [Math.PI / 2.6, 0, 0]);
+      // Sink, chopping board and herbs
+      const sx = w * 0.13;
+      p.box(STEEL, [0.48, 0.012, 0.38], [sx, 0.932, 0.02], 'metal');
+      p.box('#6F757C', [0.42, 0.01, 0.32], [sx, 0.938, 0.02], 'metal');
+      addTap(p, sx, 0.93, -d / 2 + 0.09);
+      p.box(OAK, [0.4, 0.03, 0.26], [sx + 0.52, 0.945, 0.08]);
+      for (let i = 0; i < 3; i++) p.ball('#B5392B', 0.032, [sx + 0.44 + i * 0.075, 0.99, 0.06 + (i % 2) * 0.05], 'gloss');
+      // Pizza oven at the end
+      const ox = w / 2 - 0.42;
+      p.ball('#C98F6B', 0.33, [ox, 0.95, -0.02], 'matte', [1, 0.98, 0.94]);
+      p.box('#2A1A12', [0.27, 0.16, 0.05], [ox, 1.02, 0.28]);
+      p.box('#FF9A3C', [0.19, 0.06, 0.055], [ox, 0.98, 0.285], 'glow');
+      p.box('#A9704F', [0.34, 0.035, 0.09], [ox, 1.115, 0.28]);
+      p.tube(DARK, 0.055, 0.055, 0.36, [ox, 1.4, -0.08], 'metal');
+      for (let i = 0; i < 3; i++) {
+        const x = -w / 2 + 0.16 + i * 0.15;
+        p.tube(CLAY, 0.06, 0.045, 0.11, [x, 0.985, -d / 2 + 0.13]);
+        p.ball(LEAVES[i], 0.085, [x, 1.09, -d / 2 + 0.13], 'leaf');
+      }
+      // Light strip under the front edge
+      p.box(LIGHT, [w - 0.2, 0.012, 0.012], [0, 0.862, d / 2 + 0.005], 'glow');
+      break;
+    }
+    case 'parasol': {
+      const canvas = color ?? '#B9A07A';
+      p.tube('#55595E', 0.3, 0.32, 0.07, [0, 0.035, 0]);
+      p.tube(OAK, 0.024, 0.024, 2.5, [0, 1.25, 0]);
+      const roof = new THREE.ConeGeometry(w / 2, 0.42, 8, 1, true);
+      p.add(roof, canvas, [0, 2.36, 0]);
+      const inside = new THREE.ConeGeometry(w / 2 - 0.01, 0.41, 8, 1, true).toNonIndexed();
+      // Turned inside out, so the canvas is seen from below as well
+      inside.scale(-1, 1, 1);
+      inside.computeVertexNormals();
+      p.add(inside, shade(canvas, -0.18), [0, 2.35, 0]);
+      for (let i = 0; i < 8; i++) {
+        const a = ((i + 0.5) * Math.PI) / 4;
+        p.box(shade(canvas, -0.06), [w * 0.383, 0.13, 0.012], [Math.sin(a) * w * 0.462, 2.1, Math.cos(a) * w * 0.462], 'matte', [0, a, 0]);
+      }
+      p.ball(OAK, 0.035, [0, 2.6, 0]);
+      break;
+    }
+    case 'outdoor-shower':
+      p.box(WALNUT, [w, 0.03, d], [0, 0.02, 0]);
+      for (let i = 0; i < 8; i++) p.box(OAK, [w / 8 - 0.015, 0.02, d], [-w / 2 + (w * (i + 0.5)) / 8, 0.045, 0]);
+      for (let i = 0; i < 7; i++) p.box(i % 2 ? '#8C6544' : '#99704D', [w / 7 - 0.02, 2.05, 0.03], [-w / 2 + (w * (i + 0.5)) / 7, 1.03, -d / 2 + 0.02]);
+      p.tube(DARK, 0.02, 0.02, 2.2, [0, 1.1, -d / 2 + 0.07], 'metal');
+      p.box(DARK, [0.025, 0.025, 0.36], [0, 2.18, -d / 2 + 0.24], 'metal');
+      p.tube(DARK, 0.12, 0.12, 0.02, [0, 2.15, -d / 2 + 0.42], 'metal');
+      break;
+    case 'pool-ladder':
+      for (const s of [-1, 1]) {
+        const x = s * (w / 2 - 0.03);
+        p.tube(STEEL, 0.02, 0.02, 0.75, [x, 0.36, -d / 2 + 0.05], 'metal');
+        p.tube(STEEL, 0.02, 0.02, 1.5, [x, 0, d / 2 - 0.05], 'metal');
+        p.tube(STEEL, 0.02, 0.02, d - 0.1, [x, 0.74, 0], 'metal', [Math.PI / 2, 0, 0]);
+      }
+      for (const y of [-0.25, -0.5]) p.box(STEEL, [w - 0.08, 0.03, 0.09], [0, y, d / 2 - 0.05], 'metal');
+      break;
+    case 'fire-pit':
+      p.tube('#6E5A4B', w * 0.5, w * 0.34, 0.34, [0, 0.27, 0], 'metal');
+      p.tube('#2A2320', w * 0.45, w * 0.45, 0.01, [0, 0.443, 0]);
+      p.tube('#4A4038', w * 0.2, w * 0.26, 0.12, [0, 0.06, 0]);
+      for (let i = 0; i < 5; i++) {
+        p.tube(['#6B4A30', '#54382A'][i % 2], 0.05, 0.05, w * 0.6, [0, 0.49 + (i % 2) * 0.05, 0], 'matte', [Math.PI / 2 - 0.12, 0, (i * Math.PI) / 5]);
+      }
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4;
+        const r = i ? w * 0.13 : 0;
+        const h = i ? 0.26 + (i % 3) * 0.07 : 0.5;
+        p.add(new THREE.ConeGeometry(0.075, h, 7), ['#FFD25E', '#FF9A3C', '#FF7A2A'][i % 3], [Math.cos(a) * r, 0.5 + h / 2, Math.sin(a) * r], 'glow');
+      }
+      break;
+    case 'deck-step':
+      p.box('#8E7356', [w, 0.05, d], [0, 0.17, 0]);
+      p.box('#6E5A42', [w - 0.08, 0.145, d - 0.05], [0, 0.073, 0]);
+      p.box(LIGHT, [w - 0.2, 0.012, 0.012], [0, 0.135, d / 2 - 0.02], 'glow');
+      break;
+    case 'stepping-stones': {
+      const count = Math.max(2, Math.round(d / 0.72));
+      for (let i = 0; i < count; i++) {
+        const z = -d / 2 + (d * (i + 0.5)) / count;
+        p.box(['#B4B2AC', '#A5A49F', '#BEBAB2'][(seed + i) % 3], [w, 0.05, (d / count) * 0.78], [((i % 2) - 0.5) * 0.06, 0.012, z]);
+      }
+      break;
+    }
+    case 'garden-light':
+      p.tube(DARK, 0.035, 0.035, 0.5, [0, 0.25, 0], 'metal');
+      p.tube(LIGHT, 0.034, 0.034, 0.07, [0, 0.53, 0], 'glow');
+      p.tube(DARK, 0.075, 0.075, 0.02, [0, 0.575, 0], 'metal');
+      break;
+    case 'boulder':
+      p.stone('#99978F', w / 2, [0, w * 0.2, 0], [1, 0.72, 0.86], seed);
+      break;
+    case 'hedge':
+    case 'birch':
+    case 'pine':
+    case 'fruit-tree':
+    case 'cherry':
+    case 'maple':
+      addTree(p, item.kind, w, d, seed);
+      break;
     default:
       p.box(color ?? OAK, [w, 0.7, d], [0, 0.35, 0]);
   }
   return p;
-}
-
-function createMaterial(finish: Finish): THREE.Material {
-  if (finish === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true });
-  if (finish === 'glass') {
-    return new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      roughness: 0.08,
-      transparent: true,
-      opacity: 0.3,
-      depthWrite: false,
-    });
-  }
-  return new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: { matte: 0.84, gloss: 0.28, metal: 0.36 }[finish],
-    metalness: finish === 'metal' ? 0.55 : 0,
-  });
 }
 
 /**
@@ -734,31 +803,10 @@ function createMaterial(finish: Finish): THREE.Material {
  * furnished house stays as quick to draw as an empty one.
  */
 export function buildFurnishings(items: PlacedFurnishing[], baseY: number, ceiling: number): THREE.Group {
-  const byFinish = new Map<Finish, THREE.BufferGeometry[]>();
-  for (const item of items) {
-    const place = new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y);
-    for (const { geometry, color, finish } of buildPiece(item, ceiling).parts) {
-      geometry.applyMatrix4(place);
-      geometry.deleteAttribute('uv');
-      const { r, g, b } = new THREE.Color(color);
-      const count = geometry.getAttribute('position').count;
-      const colors = new Float32Array(count * 3);
-      for (let i = 0; i < count; i++) colors.set([r, g, b], i * 3);
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      const list = byFinish.get(finish);
-      if (list) list.push(geometry);
-      else byFinish.set(finish, [geometry]);
-    }
-  }
-  const group = new THREE.Group();
-  for (const [finish, geometries] of byFinish) {
-    const merged = mergeGeometries(geometries);
-    geometries.forEach((g) => g.dispose());
-    if (!merged) continue;
-    const mesh = new THREE.Mesh(merged, createMaterial(finish));
-    mesh.castShadow = finish !== 'glass' && finish !== 'glow';
-    mesh.receiveShadow = finish !== 'glow';
-    group.add(mesh);
-  }
-  return group;
+  return mergePieces(
+    items.map((item) => ({
+      piece: buildPiece(item, ceiling),
+      place: new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y),
+    }))
+  );
 }

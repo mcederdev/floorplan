@@ -185,18 +185,17 @@ export function createGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#8FA07F';
+  ctx.fillStyle = '#6F8B55';
   ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 8000; i++) {
-    const x = (i * 131 + Math.floor(i / 5)) % 512;
-    const y = (i * 89 + Math.floor(i / 3)) % 512;
-    ctx.fillStyle =
-      i % 3 === 0
-        ? 'rgba(122,142,102,0.28)'
-        : i % 3 === 1
-        ? 'rgba(162,175,142,0.22)'
-        : 'rgba(104,119,88,0.18)';
-    ctx.fillRect(x, y, 2, 4);
+  // Same lawn every time, but without rows the eye can follow
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let i = 0; i < 26000; i++) {
+    ctx.fillStyle = ['rgba(92,122,66,0.3)', 'rgba(138,164,104,0.26)', 'rgba(78,104,58,0.24)'][i % 3];
+    ctx.fillRect(random() * 512, random() * 512, 1.5, 2 + random() * 3);
   }
-  return configureTexture(canvas, 16, 16, maxAnisotropy);
+  return configureTexture(canvas, 24, 24, maxAnisotropy);
 }

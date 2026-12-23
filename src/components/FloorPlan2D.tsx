@@ -15,6 +15,7 @@ import {
   Plus,
   Ruler,
   Sofa,
+  Trees,
   Undo2,
   Redo2,
   ZoomIn,
@@ -53,6 +54,7 @@ import {
   snap,
 } from '../utils/geometry';
 import { getFurnishings } from '../utils/furnishings';
+import { GardenPlan } from './GardenPlan';
 import { FurnishingSymbol } from './FurnishingSymbol';
 
 export interface FloorPlan2DHandle {
@@ -648,6 +650,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     const [showGrid, setShowGrid] = useState(true);
     const [showFurniture, setShowFurniture] = useState(true);
     const [showDimensions, setShowDimensions] = useState(true);
+    const [showPlot, setShowPlot] = useState(false);
     const [view, setView] = useState<View>(FIT_VIEW);
     const [drag, setDrag] = useState<DragState>(null);
     const [labelSpots, setLabelSpots] = useState<Record<string, LabelSpot>>({});
@@ -660,12 +663,13 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
       [project.terraces, activeFloor]
     );
 
+    const garden = activeFloor === 1 ? project.garden : undefined;
     const bounds = useMemo(
-      () => getBounds(floorRooms, activeTerraces),
-      [floorRooms, activeTerraces]
+      () => (showPlot && garden ? getBounds(floorRooms, [garden]) : getBounds(floorRooms, activeTerraces)),
+      [floorRooms, activeTerraces, showPlot, garden]
     );
 
-    const pad = 1.9; // meters around plan
+    const pad = showPlot && garden ? 0.8 : 1.9; // meters around plan
     // The frame stays put while a room is dragged; otherwise the drawing slides under the pointer
     const frameRef = useRef(bounds);
     if (!drag) frameRef.current = bounds;
@@ -673,7 +677,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     const fitX = (frame.minX - pad) * SCALE;
     const fitY = (frame.minY - pad) * SCALE;
     const fitW = (frame.width + pad * 2) * SCALE;
-    const fitH = (frame.depth + pad * 2) * SCALE;
+    // Room for the dimension line south of the beds
+    const fitH = (frame.depth + pad * 2 + (garden && !showPlot ? 0.5 : 0)) * SCALE;
     const viewW = fitW / view.zoom;
     const viewH = fitH / view.zoom;
     const viewX = fitX + (fitW - viewW) / 2 + view.dx;
@@ -945,6 +950,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     }, [project, floorRooms, showFurniture]);
 
     const houseBounds = useMemo(() => getBounds(floorRooms), [floorRooms]);
+    // Dimension lines stand clear of the pool and the beds in a garden
+    const dimX = houseBounds.minX - (garden ? 1.6 : 0.95);
+    const dimY = garden ? houseBounds.maxY + 1.65 : bounds.minY - 0.95;
 
     return (
       <div className="flex flex-col h-full w-full bg-[#FBFCFD] relative select-none">
@@ -1033,6 +1041,23 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               <Sofa className="w-3.5 h-3.5" />
               Möbler
             </button>
+            {garden && (
+              <button
+                onClick={() => {
+                  setShowPlot((v) => !v);
+                  setView(FIT_VIEW);
+                }}
+                title="Visa hela tomten"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  showPlot
+                    ? 'bg-[#274C77]/10 text-[#274C77]'
+                    : 'text-[#555B66] hover:bg-[#F4F5F7]'
+                }`}
+              >
+                <Trees className="w-3.5 h-3.5" />
+                Trädgård
+              </button>
+            )}
             <button
               onClick={() => setShowDimensions((v) => !v)}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -1146,6 +1171,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               height={fitH * 3}
               fill={showGrid ? 'url(#grid-major)' : '#FBFCFD'}
             />
+
+            {garden && <GardenPlan garden={garden} scale={SCALE} showFurniture={showFurniture} layer="ground" />}
 
             {/* Terraces / Verandas on active floor */}
             {activeTerraces.map((t) => (
@@ -2183,31 +2210,33 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               );
             })}
 
+            {garden && <GardenPlan garden={garden} scale={SCALE} showFurniture={showFurniture} layer="trees" />}
+
             {/* Exterior Overall Dimension Lines */}
             {showDimensions && floorRooms.length > 0 && (
               <g pointerEvents="none" stroke="#555B66" strokeWidth={0.9}>
                 {/* Top total width */}
                 <line
                   x1={houseBounds.minX * SCALE}
-                  y1={(bounds.minY - 0.95) * SCALE}
+                  y1={dimY * SCALE}
                   x2={houseBounds.maxX * SCALE}
-                  y2={(bounds.minY - 0.95) * SCALE}
+                  y2={dimY * SCALE}
                 />
                 <line
                   x1={houseBounds.minX * SCALE}
-                  y1={(bounds.minY - 1.15) * SCALE}
+                  y1={(dimY - 0.2) * SCALE}
                   x2={houseBounds.minX * SCALE}
-                  y2={(bounds.minY - 0.55) * SCALE}
+                  y2={(dimY + 0.4) * SCALE}
                 />
                 <line
                   x1={houseBounds.maxX * SCALE}
-                  y1={(bounds.minY - 1.15) * SCALE}
+                  y1={(dimY - 0.2) * SCALE}
                   x2={houseBounds.maxX * SCALE}
-                  y2={(bounds.minY - 0.55) * SCALE}
+                  y2={(dimY + 0.4) * SCALE}
                 />
                 <text
                   x={((houseBounds.minX + houseBounds.maxX) / 2) * SCALE}
-                  y={(bounds.minY - 1.12) * SCALE}
+                  y={(dimY - 0.17) * SCALE}
                   textAnchor="middle"
                   fontSize={11}
                   fontWeight={500}
@@ -2220,25 +2249,25 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
                 {/* Left total depth */}
                 <line
-                  x1={(houseBounds.minX - 0.95) * SCALE}
+                  x1={dimX * SCALE}
                   y1={houseBounds.minY * SCALE}
-                  x2={(houseBounds.minX - 0.95) * SCALE}
+                  x2={dimX * SCALE}
                   y2={houseBounds.maxY * SCALE}
                 />
                 <line
-                  x1={(houseBounds.minX - 1.15) * SCALE}
+                  x1={(dimX - 0.2) * SCALE}
                   y1={houseBounds.minY * SCALE}
-                  x2={(houseBounds.minX - 0.55) * SCALE}
+                  x2={(dimX + 0.4) * SCALE}
                   y2={houseBounds.minY * SCALE}
                 />
                 <line
-                  x1={(houseBounds.minX - 1.15) * SCALE}
+                  x1={(dimX - 0.2) * SCALE}
                   y1={houseBounds.maxY * SCALE}
-                  x2={(houseBounds.minX - 0.55) * SCALE}
+                  x2={(dimX + 0.4) * SCALE}
                   y2={houseBounds.maxY * SCALE}
                 />
                 <text
-                  x={(houseBounds.minX - 1.18) * SCALE}
+                  x={(dimX - 0.23) * SCALE}
                   y={((houseBounds.minY + houseBounds.maxY) / 2) * SCALE}
                   textAnchor="middle"
                   fontSize={11}
@@ -2246,7 +2275,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   stroke="none"
                   fill="#17191D"
                   fontFamily="JetBrains Mono, monospace"
-                  transform={`rotate(-90 ${(houseBounds.minX - 1.18) * SCALE} ${((houseBounds.minY + houseBounds.maxY) / 2) * SCALE})`}
+                  transform={`rotate(-90 ${(dimX - 0.23) * SCALE} ${((houseBounds.minY + houseBounds.maxY) / 2) * SCALE})`}
                 >
                   {houseBounds.depth.toFixed(1).replace('.', ',')} m
                 </text>

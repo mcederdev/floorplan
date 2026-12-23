@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 28, gives `ritstudio_projects_v28` / `ritstudio_active_id_v28`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 29, gives `ritstudio_projects_v29` / `ritstudio_active_id_v29`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -36,9 +36,17 @@
 - Keep `DISABLE_HMR` WebSocket fix in `server.ts`. No `window.alert`/`window.open` or `backdrop-filter` over WebGL.
 - Verify Plan 1 & Plan 2 have zero room overlaps and zero out-of-bounds openings, then run `npm run build` and `npm run lint`.
 
-## Current State of Villa Björkhagen (v28)
+### Garden
+- `HouseProject.garden` holds `areas` (deck, pool, gravel, bed) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.
+- `getDeckHeight`: ground decks are level with the indoor floor when the project has a glass wall, otherwise 0.26 m.
+- `garden3d.ts` cuts holes for pools in the deck and the lawn. `plants3d.ts` builds trees and bed plants; `getBedPlants` gives the same plants to the plan and 3D.
+- `clearView` hides trees that stand between the camera and what it looks at. Each tree is its own group for that reason; everything else is merged.
+- In the plan the button Trädgård frames the whole plot.
+
+## Current State of Villa Björkhagen (v29)
 - Plan 1 (8 rooms): `vb-living` (`x:11.6..19.0, y:7.7..16.2`) and `vb-kitchen` (`x:6.4..11.6, y:7.7..16.2`) are one open space without inner walls and project 1.8 m south of the upper floor. Corner stove `vb-hornkamin` in the NE corner (`x:17.98, y:7.82`). Stair `vb-stair` against the east outer wall (`x:16.8..19.0, y:11.1..14.4`, U-turn, starts north, railing west). TV `vb-tv` on the windowless part of the south outer wall (centre `x:14.2`, facing north, 75 inches, 5.1). `vb-hall` (2.1 m open arch `op-8b` to kitchen, `Huvudentré` south), `vb-laundry`, `vb-bed3`, `vb-passage`, `vb-bath`, `vb-bed2`.
 - Plan 2 (10 rooms, `x:0..19.0, y:5.6..14.4`): `vb2-wic`, `vb2-master`, `vb2-sauna`, `vb2-bath`, `vb2-bath-hall` (`6.4..7.7, 7.7..9.9`), `vb2-loft-w`, `vb2-loft` (`7.7..11.0, 9.9..14.4`, sliding door to the balcony), `vb2-corridor` (`11.0..16.8, 9.9..11.1`), `vb2-stairs` (`16.8..19.0, 9.9..11.1`), `vb2-room2` (`11.0..16.8, 11.1..14.4`). `vb2-void` (`7.7..19.0, 7.7..9.9`).
+- Garden in `src/data/bjorkhagenGarden.ts` (plot `x:-7.5, y:-15, 34 x 38 m`, house coordinates). Sun deck `x:6.4..19, y:-4.5..3.5` continues from the terrace, both level with the floor inside; pool `x:8..17.4, y:-3..0.6`; fire pit to the west; outdoor kitchen on the terrace against the west wing. Keep tall trees out of the line from the north to the glass wall.
 - Glass wall `vb-glasvagg` towards the terrace (`x:8.13..17.85, y:7.7`, six panels, pocket `x:6.4..8.13` in the kitchen). The wall behind the stove stays solid. The opening is 9.7 m and carries the upper wall and roof, so a structural engineer must size the beam.
 - Kitchen in L-form: tall units, sink and dishwasher along the south wall, and a worktop with hob, oven and wine fridge towards the living room (`x:10.1..11.1, y:12.6..16.06`, bar stools on the living room side).
 - Skylights: five over kitchen/living room (through the void), two over `vb2-loft`, two over `vb2-master`. Dining table for ten.

@@ -91,7 +91,22 @@ export type FurnishingKind =
   | 'outdoor-chair'
   | 'lounger'
   | 'grill'
-  | 'planter';
+  | 'planter'
+  | 'outdoor-kitchen'
+  | 'parasol'
+  | 'outdoor-shower'
+  | 'pool-ladder'
+  | 'fire-pit'
+  | 'deck-step'
+  | 'stepping-stones'
+  | 'garden-light'
+  | 'boulder'
+  | 'hedge'
+  | 'birch'
+  | 'pine'
+  | 'fruit-tree'
+  | 'cherry'
+  | 'maple';
 
 /** A piece of furniture or decoration in a room or on a terrace */
 export interface Furnishing {
@@ -229,6 +244,30 @@ export interface Terrace {
   furniture?: Furnishing[];
 }
 
+/** Part of the garden with its own surface; decks and pools are level with the terrace */
+export interface GardenArea {
+  id: string;
+  kind: 'deck' | 'pool' | 'gravel' | 'bed';
+  label?: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** Plants in a bed */
+  planting?: 'grasses' | 'lavender' | 'flowers' | 'shrubs';
+}
+
+/** The plot around the house: lawn, areas on it and what stands there */
+export interface Garden {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  areas: GardenArea[];
+  /** Trees, outdoor furniture and lights, from the north-west corner of the plot */
+  furniture?: Furnishing[];
+}
+
 export interface HouseProject {
   id: string;
   name: string;
@@ -242,6 +281,7 @@ export interface HouseProject {
   trimColor: string;
   rooms: Room[];
   terraces: Terrace[];
+  garden?: Garden;
   voids?: FloorVoid[];
   staircases?: Staircase[];
   fireplaces?: Fireplace[];
@@ -267,7 +307,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass' | 'pool' | 'plot';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {

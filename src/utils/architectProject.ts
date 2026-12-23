@@ -3,6 +3,7 @@ import type {
   FloorVoid,
   Furnishing,
   FurnishingKind,
+  Garden,
   GlassWall,
   HouseProject,
   MediaWall,
@@ -55,12 +56,14 @@ const KINDS = Object.keys(FURNISHINGS) as FurnishingKind[];
 function cleanFurniture(
   raw: Raw,
   size: { width: number; depth: number },
-  previous: Pick<Room, 'width' | 'depth' | 'furniture'> | undefined
+  previous: Pick<Room, 'width' | 'depth' | 'furniture'> | undefined,
+  max = 60,
+  longest = 8
 ): Furnishing[] | undefined {
   if (!Array.isArray(raw.furniture) || raw.furniture === previous?.furniture) {
     return previous && resizeFurniture(previous.furniture, previous, size);
   }
-  return list(raw.furniture, 60)
+  return list(raw.furniture, max)
     .filter((f) => KINDS.includes(f.kind as FurnishingKind))
     .map((f) => {
       const kind = f.kind as FurnishingKind;
@@ -70,8 +73,8 @@ function cleanFurniture(
         x: meters(f.x, size.width / 2, 0.02, size.width - 0.02),
         y: meters(f.y, size.depth / 2, 0.02, size.depth - 0.02),
         facing: oneOf(f.facing, SIDES, 'south'),
-        ...(f.width !== undefined && { width: meters(f.width, spec.width, 0.1, 8) }),
-        ...(f.depth !== undefined && { depth: meters(f.depth, spec.depth, 0.02, 6) }),
+        ...(f.width !== undefined && { width: meters(f.width, spec.width, 0.1, longest) }),
+        ...(f.depth !== undefined && { depth: meters(f.depth, spec.depth, 0.02, longest) }),
         ...(/^#[0-9a-f]{6}$/i.test(String(f.color)) && { color: String(f.color) }),
       };
     });
@@ -162,6 +165,23 @@ export function sanitizeArchitectProject(
     hasPergola: typeof t.hasPergola === 'boolean' ? t.hasPergola : Boolean(prev?.hasPergola),
     hasJacuzzi: typeof t.hasJacuzzi === 'boolean' ? t.hasJacuzzi : Boolean(prev?.hasJacuzzi),
   }));
+  const cleanGarden = (g: Raw): Garden => {
+    const size = box(g, 5, 80);
+    return {
+      ...size,
+      areas: list(g.areas, 24).map((a, i) => ({
+        id: text(a.id, `tradgard-${i}`),
+        kind: oneOf(a.kind, ['deck', 'pool', 'gravel', 'bed'], 'gravel'),
+        ...(typeof a.label === 'string' && { label: text(a.label, '') }),
+        ...box(a, 0.4, 40),
+        ...(a.kind === 'bed' && {
+          planting: oneOf(a.planting, ['grasses', 'lavender', 'flowers', 'shrubs'], 'flowers'),
+        }),
+      })),
+      furniture: cleanFurniture(g, size, base?.garden, 120, 80),
+    };
+  };
+  const garden = isRaw(raw.garden) ? cleanGarden(raw.garden) : base?.garden;
   const voids = merge<FloorVoid>('voids', 3, (v, i, prev) => ({
     id: text(v.id, `void-${i}`),
     label: text(v.label, prev?.label ?? 'Öppet ner'),
@@ -245,6 +265,7 @@ export function sanitizeArchitectProject(
     voids: hasUpperFloor ? voids : [],
     staircases: hasUpperFloor ? staircases : [],
     fireplaces: fireplaces.filter((f) => hasUpperFloor || f.floor === 1),
+    garden,
     glassWalls,
     skylights,
     mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),

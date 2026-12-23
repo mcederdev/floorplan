@@ -13,6 +13,7 @@ import type {
   WallSide,
 } from '../types/architecture';
 import { flipFurniture } from './furnishings';
+import { flipGarden } from './garden';
 
 export interface Bounds {
   minX: number;
@@ -527,6 +528,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
     })),
+    garden: flipGarden(project.garden, 'x', flipX),
     glassWalls: project.glassWalls?.map((w) => ({
       ...w,
       x: flipX(w.x, w.width),
@@ -586,6 +588,7 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
     })),
+    garden: flipGarden(project.garden, 'y', flipY),
     glassWalls: project.glassWalls?.map((w) => ({
       ...w,
       y: flipY(w.y, 0),

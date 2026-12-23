@@ -71,6 +71,21 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   lounger: { label: 'Solstol', width: 0.68, depth: 1.85, layer: 'floor' },
   grill: { label: 'Grill', width: 1.2, depth: 0.6, layer: 'floor' },
   planter: { label: 'Odlingslåda', width: 0.9, depth: 0.4, layer: 'floor' },
+  'outdoor-kitchen': { label: 'Utekök med grill', width: 3.2, depth: 0.7, layer: 'floor' },
+  parasol: { label: 'Parasoll', width: 2.8, depth: 2.8, layer: 'ceiling' },
+  'outdoor-shower': { label: 'Utedusch', width: 0.9, depth: 0.9, layer: 'floor' },
+  'pool-ladder': { label: 'Poolstege', width: 0.55, depth: 0.7, layer: 'floor' },
+  'fire-pit': { label: 'Eldstad', width: 1.1, depth: 1.1, layer: 'floor' },
+  'deck-step': { label: 'Trappsteg', width: 1.6, depth: 0.42, layer: 'rug' },
+  'stepping-stones': { label: 'Gångstenar', width: 0.6, depth: 3, layer: 'rug' },
+  'garden-light': { label: 'Trädgårdslampa', width: 0.16, depth: 0.16, layer: 'floor' },
+  boulder: { label: 'Stenblock', width: 0.8, depth: 0.8, layer: 'floor' },
+  hedge: { label: 'Häck', width: 4, depth: 0.7, layer: 'floor' },
+  birch: { label: 'Björk', width: 3.6, depth: 3.6, layer: 'ceiling' },
+  pine: { label: 'Gran', width: 3.4, depth: 3.4, layer: 'ceiling' },
+  'fruit-tree': { label: 'Äppelträd', width: 3.2, depth: 3.2, layer: 'ceiling' },
+  cherry: { label: 'Körsbärsträd', width: 3.6, depth: 3.6, layer: 'ceiling' },
+  maple: { label: 'Japansk lönn', width: 2, depth: 2, layer: 'ceiling' },
 };
 
 const LAYERS: FurnishingSpec['layer'][] = ['rug', 'floor', 'wall', 'ceiling'];
@@ -87,6 +102,10 @@ export function getFootprint(item: Pick<PlacedFurnishing, 'width' | 'depth' | 'f
   return { w: turned ? item.depth : item.width, d: turned ? item.width : item.depth };
 }
 
+/** Trees, plants and the like are as deep as they are wide */
+const isRound = (kind: FurnishingKind) =>
+  FURNISHINGS[kind].width === FURNISHINGS[kind].depth && kind !== 'shower' && kind !== 'round-rug';
+
 type Area = Pick<Room, 'x' | 'y' | 'width' | 'depth'> & { furniture?: Furnishing[] };
 
 /** The furniture of a room or terrace, bottom layer first. Pieces outside its edges are left out. */
@@ -98,7 +117,7 @@ export function getFurnishings(area: Area): PlacedFurnishing[] {
       x: area.x + f.x,
       y: area.y + f.y,
       width: f.width ?? FURNISHINGS[f.kind].width,
-      depth: f.depth ?? FURNISHINGS[f.kind].depth,
+      depth: f.depth ?? (isRound(f.kind) ? f.width : undefined) ?? FURNISHINGS[f.kind].depth,
     }))
     .sort((a, b) => LAYERS.indexOf(FURNISHINGS[a.kind].layer) - LAYERS.indexOf(FURNISHINGS[b.kind].layer));
 }
