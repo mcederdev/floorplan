@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GardenArea } from '../types/architecture';
-import { getStorageDepth } from './garden';
+import { getDoorWidth, getStorageDepth } from './garden';
 import { mergePieces, noise, Piece } from './piece3d';
 
 export interface CarportMaterials {
@@ -28,7 +28,9 @@ export function addPaving(p: Piece, w: number, d: number): void {
   }
 }
 
-/** Carport with a storeroom at the back, in the same panel as the house and with a green roof */
+const GLASS = '#A9C4D2';
+
+/** Carport with a storeroom or workshop at the back, in the same panel as the house and with a green roof */
 export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterials): THREE.Group {
   const group = new THREE.Group();
   const { width: w, depth: d } = area;
@@ -50,15 +52,51 @@ export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterial
   p.box('#B3B4B4', [w, 0.06, parking], [0, 0.02, parkingZ]);
   if (back > 0) {
     const z = front * (-d / 2 + back / 2);
-    p.box('#8E9194', [w - 0.06, 0.12, back - 0.06], [0, 0.06, z]);
-    solid(facade, [w, WALL_H - 0.1, back], 0, WALL_H / 2 + 0.05, z);
-    // Double door towards the house, with a light above it
+    p.box('#A3A5A6', [w - 0.06, 0.06, back - 0.06], [0, 0.03, z]);
+    const thick = 0.14;
+    const wallH = WALL_H - 0.05;
+    const wallY = 0.05 + wallH / 2;
+    const rear = -front * (d / 2 - thick / 2);
+    const windowW = Math.min(2.6, w * 0.5);
+    const [sill, head] = [1.05, 2.2];
+    const beside = (w - windowW) / 2;
+    /** Outer panel with plywood on the inside; `into` points into the room */
+    const wall = (size: [number, number, number], x: number, y: number, at: number, into: [number, number]) => {
+      solid(facade, size, x, y, at);
+      const inner: [number, number, number] = [into[0] ? 0.02 : size[0], size[1], into[1] ? 0.02 : size[2] - thick * 2 + 0.02];
+      p.box('#D8C09A', inner, [x + into[0] * (thick / 2 + 0.01), y, at + into[1] * (thick / 2 + 0.01)]);
+    };
+    for (const s of [-1, 1]) wall([thick, wallH, back], s * (w / 2 - thick / 2), wallY, z, [-s, 0]);
+    wall([w - thick * 2, wallH, thick], 0, wallY, front * (-d / 2 + back - thick / 2), [0, -front]);
+    // Wide window over the workbench at the back
+    for (const s of [-1, 1]) wall([beside - thick, wallH, thick], s * (w / 2 - thick - (beside - thick) / 2), wallY, rear, [0, front]);
+    wall([windowW, sill - 0.05, thick], 0, (sill + 0.05) / 2, rear, [0, front]);
+    wall([windowW, WALL_H - head, thick], 0, (WALL_H + head) / 2, rear, [0, front]);
+    const high = head - sill;
+    for (const y of [sill + 0.03, head - 0.03]) p.box(STEEL, [windowW, 0.06, thick + 0.05], [0, y, rear]);
+    for (const k of [-0.5, -1 / 6, 1 / 6, 0.5]) {
+      p.box(STEEL, [0.05, high, thick + 0.05], [k * (windowW - 0.05), sill + high / 2, rear]);
+    }
+    p.box(GLASS, [windowW, high, 0.02], [0, sill + high / 2, rear], 'glass');
+    // Rooflight in the middle of the room, and lamps along the ceiling
+    solid(trim, [1.4, 0.2, 1.4], 0, WALL_H + ROOF_H + 0.08, z);
+    p.box('#6F93A8', [1.24, 0.02, 1.24], [0, WALL_H + ROOF_H + 0.19, z], 'gloss');
+    p.box('#F4F9FC', [1.2, 0.02, 1.2], [0, WALL_H - 0.005, z], 'glow');
+    for (const s of [-1, 1]) p.box('#FFF3DC', [0.08, 0.03, back * 0.5], [s * w * 0.3, WALL_H - 0.02, z], 'glow');
+    // Double door towards the house, with a light above it. Wide enough for sheets in a workshop.
+    const leaf = getDoorWidth(area) / 2;
     const side = -screen * (w / 2);
     for (const s of [-1, 1]) {
-      p.box(SLAT, [0.05, 2.05, 0.78], [side, 1.13, z + s * 0.4]);
-      p.box(STEEL, [0.04, 0.3, 0.025], [side - screen * 0.045, 1.12, z + s * 0.07], 'metal');
+      // Seen from both sides of the wall
+      const inside = side + screen * 0.14;
+      p.box(SLAT, [0.05, 2.05, leaf - 0.02], [side, 1.1, z + (s * leaf) / 2]);
+      p.box(SLAT, [0.07, 2.05, leaf - 0.02], [inside + screen * 0.02, 1.1, z + (s * leaf) / 2]);
+      for (const x of [side - screen * 0.045, inside + screen * 0.075]) {
+        p.box(STEEL, [0.04, 0.3, 0.025], [x, 1.1, z + s * 0.07], 'metal');
+      }
     }
-    p.box(STEEL, [0.045, 2.13, 1.7], [side - screen * 0.002, 1.13, z]);
+    p.box(STEEL, [0.045, 2.13, leaf * 2 + 0.1], [side - screen * 0.002, 1.1, z]);
+    p.box(STEEL, [0.05, 2.13, leaf * 2 + 0.1], [side + screen * 0.155, 1.1, z]);
     p.box(STEEL, [0.1, 0.07, 0.36], [side - screen * 0.05, 2.34, z], 'metal');
     p.box('#FFE2AE', [0.07, 0.012, 0.3], [side - screen * 0.055, 2.3, z], 'glow');
     // Charger between the cars

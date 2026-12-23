@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Garden, GardenArea } from '../types/architecture';
 import { FURNISHINGS, getFurnishings } from '../utils/furnishings';
-import { getBedPlants, getCarportParts, type PlantKind } from '../utils/garden';
+import { getBedPlants, getCarportParts, getDoorWidth, type PlantKind } from '../utils/garden';
 import { FurnishingSymbol } from './FurnishingSymbol';
 
 const PLANTS: Record<PlantKind, [fill: string, line: string]> = {
@@ -58,7 +58,9 @@ const Carport: React.FC<{ carport: GardenArea; scale: number }> = ({ carport, sc
   const post = 0.16;
   const wall = 0.16;
   const openX = east ? carport.x : right - post;
-  const door = 1.6;
+  const door = getDoorWidth(carport);
+  const back = north ? storage.y + storage.depth - wall : storage.y;
+  const glass = Math.min(2.6, storage.width * 0.5);
   return (
     <>
       <rect x={m(parking.x)} y={m(parking.y)} width={m(parking.width)} height={m(parking.depth)} fill="#EFEFED" />
@@ -67,9 +69,7 @@ const Carport: React.FC<{ carport: GardenArea; scale: number }> = ({ carport, sc
           <rect x={m(storage.x + wall / 2)} y={m(storage.y + wall / 2)} width={m(storage.width - wall)} height={m(storage.depth - wall)} fill="#FFFFFF" stroke="#2F343B" strokeWidth={m(wall)} />
           {/* Double door towards the house */}
           <rect x={m(east ? carport.x : right - wall)} y={m(storage.y + (storage.depth - door) / 2)} width={m(wall)} height={m(door)} fill="#FFFFFF" stroke="#2F343B" strokeWidth={0.9} />
-          <text x={m(storage.x + storage.width / 2)} y={m(storage.y + storage.depth / 2) + 4} textAnchor="middle" fontSize={11} fontWeight={600} fill="#3E4650" fontFamily="Outfit, sans-serif">
-            Förråd {((storage.width - wall * 2) * (storage.depth - wall * 2)).toFixed(0)} m²
-          </text>
+          <rect x={m(storage.x + (storage.width - glass) / 2)} y={m(back)} width={m(glass)} height={m(wall)} fill="#CFE3EE" stroke="#2F343B" strokeWidth={0.9} />
         </>
       )}
       <line x1={m(east ? right - 0.05 : carport.x + 0.05)} y1={m(parking.y)} x2={m(east ? right - 0.05 : carport.x + 0.05)} y2={m(parking.y + parking.depth)} stroke="#2F343B" strokeWidth={m(0.1)} strokeDasharray={`${m(0.08)} ${m(0.07)}`} />
@@ -146,8 +146,16 @@ export const GardenPlan: React.FC<GardenPlanProps> = ({ garden, scale, showFurni
       {of('deck').map((a) => a.label && label(a, 0.8))}
       {of('paving').map((a) => a.label && label(a, a.depth / 2 + 0.1))}
       {of('carport').map((a) => {
-        const { parking } = getCarportParts(a);
-        return a.label && label({ ...a, ...parking }, a.facing === 'north' ? 0.45 : parking.depth - 0.25);
+        const { parking, storage } = getCarportParts(a);
+        const north = a.facing === 'north';
+        const size = Math.round((storage.width - 0.32) * (storage.depth - 0.32));
+        const room = { ...a, ...storage, id: `${a.id}-rum`, label: `${a.storageLabel ?? 'Förråd'} ${size} m²` };
+        return (
+          <React.Fragment key={a.id}>
+            {a.label && label({ ...a, ...parking }, north ? 0.45 : parking.depth - 0.25)}
+            {storage.depth > 0 && label(room, storage.depth * (north ? 0.38 : 0.7))}
+          </React.Fragment>
+        );
       })}
       {of('gravel').map((a) => a.label && label(a, a.depth - 0.3))}
     </g>

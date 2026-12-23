@@ -15,6 +15,7 @@ import type {
 } from '../types/architecture';
 import { flipFurniture } from './furnishings';
 import { flipGarden } from './garden';
+import { getTerraceStairs } from './terraceStairs';
 
 export interface Bounds {
   minX: number;
@@ -518,6 +519,14 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       ...t,
       furniture: flipFurniture(t, 'x'),
       x: flipX(t.x, t.width),
+      ...(t.hasJacuzzi && { jacuzziEnd: t.jacuzziEnd === 'east' ? ('west' as const) : ('east' as const) }),
+      ...(t.stairs && {
+        stairs: {
+          ...t.stairs,
+          x: Number((t.width - t.stairs.x - t.stairs.width).toFixed(2)),
+          side: t.stairs.side === 'west' ? ('east' as const) : ('west' as const),
+        },
+      }),
     })),
     voids: project.voids?.map((v) => ({
       ...v,
@@ -578,6 +587,13 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       ...t,
       furniture: flipFurniture(t, 'y'),
       y: flipY(t.y, t.depth),
+      ...(t.stairs && {
+        stairs: {
+          ...t.stairs,
+          y: Number((t.depth - t.stairs.y - t.stairs.depth).toFixed(2)),
+          down: t.stairs.down === 'north' ? ('south' as const) : ('north' as const),
+        },
+      }),
     })),
     voids: project.voids?.map((v) => ({
       ...v,
@@ -899,6 +915,8 @@ export function getBalconyRails(project: HouseProject, t: Terrace): RailRun[] {
     ...getShellRooms(project),
     ...project.terraces.filter((o) => o.id !== t.id && (o.floor ?? 1) === 2),
   ];
+  const landing = getTerraceStairs(project, t)?.landing;
+  if (landing) neighbours.push(landing);
   return (['north', 'south', 'west', 'east'] as WallSide[]).flatMap((side) => {
     const horizontal = side === 'north' || side === 'south';
     const n = SIDE_NORMAL[side];

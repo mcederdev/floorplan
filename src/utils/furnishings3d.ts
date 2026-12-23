@@ -4,6 +4,7 @@ import { getSeats, type PlacedFurnishing } from './furnishings';
 import { Piece, mergePieces, shade, type Vec3 } from './piece3d';
 import { addCar } from './carport3d';
 import { addTree } from './plants3d';
+import { addWorkshopPiece } from './workshop3d';
 
 
 const OAK = '#C49A6C';
@@ -784,6 +785,13 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       break;
     case 'boulder':
       p.stone('#99978F', w / 2, [0, w * 0.2, 0], [1, 0.72, 0.86], seed);
+      break;
+    case 'workbench':
+    case 'tool-wall':
+    case 'table-saw':
+    case 'timber-rack':
+    case 'dust-extractor':
+      addWorkshopPiece(p, item.kind, w, d);
       break;
     case 'car':
       addCar(p, w, d, color ?? '#D9DCDD');

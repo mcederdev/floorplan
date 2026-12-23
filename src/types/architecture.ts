@@ -102,6 +102,11 @@ export type FurnishingKind =
   | 'garden-light'
   | 'boulder'
   | 'car'
+  | 'workbench'
+  | 'tool-wall'
+  | 'table-saw'
+  | 'timber-rack'
+  | 'dust-extractor'
   | 'hedge'
   | 'birch'
   | 'pine'
@@ -235,6 +240,20 @@ export interface Skylight {
   depth: number;
 }
 
+/** Straight stairs with a landing at the top, along one end of a terrace on the upper floor */
+export interface TerraceStairs {
+  /** North-west corner, from the north-west corner of the terrace */
+  x: number;
+  y: number;
+  width: number;
+  /** Landing and steps together */
+  depth: number;
+  /** End of the terrace that the landing leads to */
+  side: 'west' | 'east';
+  /** Which way you walk down */
+  down: 'north' | 'south';
+}
+
 export interface Terrace {
   id: string;
   label: string;
@@ -245,6 +264,10 @@ export interface Terrace {
   depth: number;
   hasPergola?: boolean;
   hasJacuzzi?: boolean;
+  /** End of the terrace where the jacuzzi stands, west unless it says otherwise */
+  jacuzziEnd?: 'west' | 'east';
+  /** Outdoor stairs from an upper terrace down to the garden */
+  stairs?: TerraceStairs;
   furniture?: Furnishing[];
 }
 
@@ -263,8 +286,9 @@ export interface GardenArea {
   facing?: 'north' | 'south';
   /** Carport: the long side closed with slats; the other one is open towards the house */
   screen?: 'west' | 'east';
-  /** Carport: depth of the storeroom at the back */
+  /** Carport: depth of the closed room at the back, and what it is called */
   storage?: number;
+  storageLabel?: string;
 }
 
 /** The plot around the house: lawn, areas on it and what stands there */
@@ -317,7 +341,7 @@ export interface ArchitectResponsePayload {
 
 export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
 export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
-export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass' | 'pool' | 'plot' | 'carport';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top' | 'living' | 'media' | 'gallery' | 'glass' | 'pool' | 'plot' | 'carport' | 'workshop';
 export type BuildStandard = 'bas' | 'standard' | 'architect';
 
 export const ROOM_TYPE_LABELS: Record<RoomType, string> = {

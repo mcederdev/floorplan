@@ -181,6 +181,7 @@ export function sanitizeArchitectProject(
           facing: oneOf(a.facing, ['north', 'south'], 'south'),
           screen: oneOf(a.screen, ['west', 'east'], 'west'),
           storage: Math.min(6, Math.max(0, Number(a.storage) || 0)),
+          ...(typeof a.storageLabel === 'string' && { storageLabel: text(a.storageLabel, 'Förråd') }),
         }),
       })),
       furniture: cleanFurniture(g, size, base?.garden, 120, 80),

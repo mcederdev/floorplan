@@ -18,6 +18,9 @@ export function getStorageDepth(carport: GardenArea): number {
   return Math.min(carport.storage ?? 0, carport.depth * 0.6);
 }
 
+/** Double door in the side of the storeroom */
+export const getDoorWidth = (carport: GardenArea) => (getStorageDepth(carport) > 3.5 ? 2.2 : 1.6);
+
 /** The storeroom of a carport and the open part where the cars stand */
 export function getCarportParts(carport: GardenArea) {
   const { x, y, width, depth } = carport;

@@ -57,6 +57,8 @@ import {
 } from '../utils/geometry';
 import { getFurnishings } from '../utils/furnishings';
 import { GardenPlan } from './GardenPlan';
+import { TerraceStairsPlan } from './TerraceStairsPlan';
+import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { FurnishingSymbol } from './FurnishingSymbol';
 
 export interface FloorPlan2DHandle {
@@ -665,10 +667,14 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
       [project.terraces, activeFloor]
     );
 
+    const terraceStairs = useMemo(
+      () => project.terraces.flatMap((t) => getTerraceStairs(project, t) ?? []),
+      [project]
+    );
     const garden = activeFloor === 1 ? project.garden : undefined;
     const bounds = useMemo(
-      () => (showPlot && garden ? getBounds(floorRooms, [garden]) : getBounds(floorRooms, activeTerraces)),
-      [floorRooms, activeTerraces, showPlot, garden]
+      () => (showPlot && garden ? getBounds(floorRooms, [garden]) : getBounds(floorRooms, [...activeTerraces, ...(activeFloor === 2 ? terraceStairs : [])])),
+      [floorRooms, activeTerraces, showPlot, garden, activeFloor, terraceStairs]
     );
 
     const pad = showPlot && garden ? 0.8 : 1.9; // meters around plan
@@ -959,7 +965,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
     const houseBounds = useMemo(() => getBounds(floorRooms), [floorRooms]);
     // Dimension lines stand clear of the pool and the beds in a garden
-    const dimX = houseBounds.minX - (garden ? 1.6 : 0.95);
+    const dimX = garden
+      ? houseBounds.minX - 1.6
+      : Math.min(houseBounds.minX, ...terraceStairs.map((s) => s.x)) - 0.95;
     const dimY = !garden
       ? bounds.minY - 0.95
       : terraceNorth
@@ -1185,6 +1193,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
             />
 
             {garden && <GardenPlan garden={garden} scale={SCALE} showFurniture={showFurniture} layer="ground" />}
+            {terraceStairs.map((s, i) => (
+              <TerraceStairsPlan key={i} stairs={s} scale={SCALE} floor={activeFloor === 2 ? 2 : 1} />
+            ))}
 
             {/* Terraces / Verandas on active floor */}
             {activeTerraces.map((t) => (
@@ -1215,9 +1226,10 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       )
                     )}
                   {t.hasJacuzzi && (() => {
-                    const jSize = Math.min(2.15, t.depth - 0.8) * SCALE;
-                    const jx = (t.x + 0.45) * SCALE;
-                    const jy = (t.y + (t.depth - Math.min(2.15, t.depth - 0.8)) / 2) * SCALE;
+                    const tub = getJacuzzi(project, t);
+                    const jSize = tub.size * SCALE;
+                    const jx = tub.x * SCALE;
+                    const jy = tub.y * SCALE;
                     const cx = jx + jSize / 2;
                     const cy = jy + jSize / 2;
                     return (
@@ -1264,7 +1276,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         <circle cx={jx + jSize - 22} cy={jy + jSize - 22} r={2} fill="#FFFFFF" opacity={0.9} />
                         {/* Entry step facing bathroom sliding door */}
                         <rect
-                          x={jx + jSize + 2}
+                          x={tub.step > 0 ? jx + jSize + 2 : jx - 12}
                           y={cy - 18}
                           width={10}
                           height={36}
@@ -1295,8 +1307,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     </g>
                   )}
                   <text
-                    x={(t.x + (t.hasJacuzzi ? t.width * 0.73 : t.width / 2)) * SCALE}
-                    y={(t.y + t.depth * (t.hasJacuzzi && t.furniture ? 0.86 : 0.5)) * SCALE + 4}
+                    x={(t.x + t.width * (!t.hasJacuzzi || t.stairs ? 0.5 : t.jacuzziEnd === 'east' ? 0.27 : 0.73)) * SCALE}
+                    y={(t.y + t.depth * (t.stairs ? (isTerraceSouth(project, t) ? 0.13 : 0.87) : t.hasJacuzzi && t.furniture ? 0.86 : 0.5)) * SCALE + 4}
                     textAnchor="middle"
                     fontSize={10.5}
                     fontWeight={500}
@@ -1360,7 +1372,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         />
 {!(showFurniture && t.furniture) && (
                         <text
-                          x={(t.x + t.width * (t.hasJacuzzi ? 0.73 : 0.5)) * SCALE}
+                          x={(t.x + t.width * (!t.hasJacuzzi ? 0.5 : t.jacuzziEnd === 'east' ? 0.27 : 0.73)) * SCALE}
                           y={textY}
                           textAnchor="middle"
                           fontSize={8.5}
