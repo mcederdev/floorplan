@@ -178,6 +178,11 @@ export interface Staircase {
   startSide: WallSide;
   /** Straight stairs: length of the opening in the upper floor, from the top step, when it is shorter than the stairs */
   wellLength?: number;
+  /**
+   * Straight stairs from the north or south: broad platforms at the foot, where the stairs turn into the room.
+   * `depth` is the size of the top one past the foot, `tread` how far each lower one reaches outside the one above.
+   */
+  platforms?: { turn: 'west' | 'east'; count: number; depth: number; tread: number };
   /** U-turn stairs: the half with the first flight, otherwise east from the north and west from the south */
   firstFlight?: 'west' | 'east';
   /** Exposed side that receives a sloping glass balustrade railing */

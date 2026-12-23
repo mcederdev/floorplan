@@ -223,6 +223,14 @@ export function sanitizeArchitectProject(
     startSide: oneOf(s.startSide, SIDES, prev?.startSide ?? 'south'),
     firstFlight:
       s.firstFlight === undefined ? prev?.firstFlight : oneOf(s.firstFlight, ['west', 'east'], prev?.firstFlight ?? 'west'),
+    platforms: isRaw(s.platforms)
+      ? {
+          turn: oneOf(s.platforms.turn, ['west', 'east'], prev?.platforms?.turn ?? 'west'),
+          count: Math.round(meters(s.platforms.count, 3, 1, 4)),
+          depth: meters(s.platforms.depth, 1.2, 0.8, 2.5),
+          tread: meters(s.platforms.tread, 0.45, 0.25, 0.8),
+        }
+      : prev?.platforms,
   }));
   const fireplaces = merge<Fireplace>('fireplaces', 3, (f, i, prev) => ({
     id: text(f.id, `kamin-${i}`),

@@ -543,6 +543,9 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
       firstFlight: getFirstFlight(st) === 'west' ? ('east' as const) : ('west' as const),
+      ...(st.platforms && {
+        platforms: { ...st.platforms, turn: st.platforms.turn === 'west' ? ('east' as const) : ('west' as const) },
+      }),
     })),
     garden: flipGarden(project.garden, 'x', flipX),
     glassWalls: project.glassWalls?.map((w) => ({
@@ -657,6 +660,26 @@ export function getStairwell(st: Staircase): PlanRect {
   if (st.startSide === 'south') return { x, y, width, depth: depth - cut };
   if (st.startSide === 'west') return { x: x + cut, y, width: width - cut, depth };
   return { x, y, width: width - cut, depth };
+}
+
+/** Steps from floor to floor in straight stairs */
+export const getRiserCount = (rise: number) => Math.max(12, Math.round(rise / 0.185));
+
+/** The platforms at the foot of a staircase, the lowest and largest first */
+export function getStairPlatforms(st: Staircase): PlanRect[] {
+  const p = st.platforms;
+  if (!p || st.shape === 'u-turn' || (st.startSide !== 'north' && st.startSide !== 'south')) return [];
+  return Array.from({ length: p.count }, (_, i) => {
+    const out = (p.count - 1 - i) * p.tread;
+    const width = st.width + out;
+    const depth = p.depth + out;
+    return {
+      x: p.turn === 'west' ? st.x - out : st.x,
+      y: st.startSide === 'south' ? st.y + st.depth - out : st.y - p.depth,
+      width,
+      depth,
+    };
+  });
 }
 
 /** The half of a U-turn staircase that starts on the ground floor */

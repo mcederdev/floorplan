@@ -66,7 +66,6 @@ const ROOMS: Record<string, Entry[]> = {
     ['armchair', 12.95, 14.0, 'e', undefined, undefined, '#C79A4B'],
     ['armchair', 15.05, 14.0, 'w', undefined, undefined, '#C79A4B'],
     ['side-table', 14.0, 14.0, 's', 0.55],
-    ['tree', 16.0, 15.65, 'n', 0.55],
     ['floor-lamp', 12.35, 15.0, 'n'],
     ['pendant', 14.0, 13.9, 's', 0.6],
   ],
