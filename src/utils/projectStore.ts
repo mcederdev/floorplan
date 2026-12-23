@@ -2,7 +2,7 @@ import type { HouseProject } from '../types/architecture';
 import { PRESET_PROJECTS } from '../data/presets';
 
 /** Bump whenever `PRESET_PROJECTS[0]` changes, so untouched copies of the old template go away */
-export const STORAGE_VERSION = 26;
+export const STORAGE_VERSION = 27;
 export const STORAGE_KEY = `ritstudio_projects_v${STORAGE_VERSION}`;
 export const ACTIVE_KEY = `ritstudio_active_id_v${STORAGE_VERSION}`;
 

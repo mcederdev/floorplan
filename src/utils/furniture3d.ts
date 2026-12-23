@@ -61,20 +61,32 @@ export function buildTable(
   return g;
 }
 
-/** Dining table along x with chairs on both long sides */
-export function buildDiningSet(w: number, d: number, m: FurnitureMaterials): THREE.Group {
+/** Dining table along x with chairs on both long sides, and at the ends of large tables */
+export function buildDiningSet(
+  set: { length: number; depth: number; perSide: number; ends: boolean },
+  m: FurnitureMaterials
+): THREE.Group {
+  const { length: w, depth: d, perSide, ends } = set;
   const g = buildTable(w, d, 0.74, m);
-  const perSide = Math.max(2, Math.floor(w / 0.66));
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < perSide; i++) {
-      const x = (-w / 2) + (w / perSide) * (i + 0.5);
-      const z = s * (d / 2 + 0.16);
-      box(g, m.linen, [0.44, 0.05, 0.44], [x, 0.45, z]);
-      box(g, m.wood, [0.44, 0.42, 0.04], [x, 0.7, z + s * 0.21]);
-      for (const lx of [-0.18, 0.18]) {
-        for (const lz of [-0.18, 0.18]) box(g, m.dark, [0.035, 0.43, 0.035], [x + lx, 0.215, z + lz]);
-      }
+  const addChair = (x: number, z: number, turn: number) => {
+    const chair = new THREE.Group();
+    box(chair, m.linen, [0.44, 0.05, 0.44], [0, 0.45, 0]);
+    box(chair, m.wood, [0.44, 0.42, 0.04], [0, 0.7, 0.21]);
+    for (const lx of [-0.18, 0.18]) {
+      for (const lz of [-0.18, 0.18]) box(chair, m.dark, [0.035, 0.43, 0.035], [lx, 0.215, lz]);
     }
+    chair.position.set(x, 0, z);
+    chair.rotation.y = turn;
+    g.add(chair);
+  };
+  for (let i = 0; i < perSide; i++) {
+    const x = -w / 2 + (w / perSide) * (i + 0.5);
+    addChair(x, d / 2 + 0.16, 0);
+    addChair(x, -d / 2 - 0.16, Math.PI);
+  }
+  if (ends) {
+    addChair(w / 2 + 0.16, 0, Math.PI / 2);
+    addChair(-w / 2 - 0.16, 0, -Math.PI / 2);
   }
   return g;
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { HouseProject, Skylight } from '../types/architecture';
 import type { RoofModel, RoofWing } from './geometry';
-import { WALL_THICK } from './geometry';
+import { getSkylightHeights, WALL_THICK } from './geometry';
 
 interface GableMaterials {
   roof: THREE.Material;
@@ -18,11 +19,63 @@ function toWorld(wing: RoofWing, a: number, y: number, b: number): THREE.Vector3
   return wing.ridgeAxis === 'x' ? new THREE.Vector3(a, y, b) : new THREE.Vector3(b, y, a);
 }
 
+function isInside([px, py]: [number, number], outline: [number, number][]): boolean {
+  let inside = false;
+  outline.forEach(([x1, y1], i) => {
+    const [x2, y2] = outline[(i + 1) % outline.length];
+    if (y1 > py !== y2 > py && px < ((x2 - x1) * (py - y1)) / (y2 - y1) + x1) inside = !inside;
+  });
+  return inside;
+}
+
+/** Frame and glass of a skylight, following the slope of the roof under it */
+export function buildSkylight(
+  model: RoofModel,
+  roofType: HouseProject['roofType'],
+  s: Skylight,
+  mats: { frame: THREE.Material; lining: THREE.Material; glass: THREE.Material }
+): THREE.Group | null {
+  const h = getSkylightHeights(model, roofType, s);
+  if (!h) return null;
+  const u = new THREE.Vector3(s.width, h.ne - h.nw, 0);
+  const v = new THREE.Vector3(0, h.sw - h.nw, s.depth);
+  const w = u.length();
+  const d = v.length();
+  const n = new THREE.Vector3().crossVectors(v, u).normalize();
+  const g = new THREE.Group();
+  g.applyMatrix4(
+    new THREE.Matrix4()
+      .makeBasis(u.clone().normalize(), n, v.clone().normalize())
+      .setPosition(s.x + s.width / 2, (h.nw + h.se) / 2, s.y + s.depth / 2)
+  );
+  const add = (size: [number, number, number], at: [number, number, number], mat: THREE.Material) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+    mesh.position.set(...at);
+    g.add(mesh);
+  };
+  // The hole is only cut in gable roofs, other roofs get the window on top
+  for (const side of [-1, 1]) {
+    if (roofType === 'gable') {
+      add([0.03, 0.28, d], [side * (w / 2 - 0.015), -0.005, 0], mats.lining);
+      add([w, 0.28, 0.03], [0, -0.005, side * (d / 2 - 0.015)], mats.lining);
+    }
+    add([0.09, 0.07, d + 0.12], [side * (w / 2 + 0.015), 0.145, 0], mats.frame);
+    add([w + 0.12, 0.07, 0.09], [0, 0.145, side * (d / 2 + 0.015)], mats.frame);
+  }
+  add([w, 0.02, d], [0, 0.14, 0], mats.glass);
+  return g;
+}
+
 /**
  * Hollow gable roof (`sadeltak` with `ryggåstak`). A perpendicular side wing is mitred into the
  * main wing along true valleys, so neither roof pokes into the rooms below the other.
  */
-export function buildGableRoof(model: RoofModel, mats: GableMaterials, target: THREE.Group) {
+export function buildGableRoof(
+  model: RoofModel,
+  mats: GableMaterials,
+  target: THREE.Group,
+  skylights: Skylight[] = []
+) {
   const { wings, rises, overhang, eaveY } = model;
   const main = wings[0];
 
@@ -75,6 +128,17 @@ export function buildGableRoof(model: RoofModel, mats: GableMaterials, target: T
         outline.push([a1, 0], [a1, rise]);
       }
 
+      // Skylights that lie on this slope, as [a0, a1, h0, h1]
+      const cutouts = skylights.flatMap((s): [number, number, number, number][] => {
+        if (!getSkylightHeights(model, 'gable', s)) return [];
+        const alongX = wing.ridgeAxis === 'x';
+        const [s0, s1] = alongX ? [s.x, s.x + s.width] : [s.y, s.y + s.depth];
+        const [b0, b1] = alongX ? [s.y, s.y + s.depth] : [s.x, s.x + s.width];
+        const h = [b0, b1].map((b) => rise * (1 - (side * (b - cb)) / half)).sort((p, q) => p - q);
+        const corners: [number, number][] = [[s0, h[0]], [s1, h[0]], [s1, h[1]], [s0, h[1]]];
+        return h[1] < rise && corners.every((c) => isInside(c, outline)) ? [[s0, s1, h[0], h[1]]] : [];
+      });
+
       // Plane basis: u along the ridge, v up the slope, n outwards
       const u = toWorld(wing, 1, 0, 0);
       const v = toWorld(wing, 0, rise, -side * half).normalize();
@@ -92,6 +156,15 @@ export function buildGableRoof(model: RoofModel, mats: GableMaterials, target: T
         const shape = new THREE.Shape(
           outline.map(([a, h]) => new THREE.Vector2(a * flip, (h / rise) * slopeLen))
         );
+        for (const [s0, s1, h0, h1] of cutouts) {
+          shape.holes.push(
+            new THREE.Path(
+              [[s0, h0], [s0, h1], [s1, h1], [s1, h0]].map(
+                ([a, h]) => new THREE.Vector2(a * flip, (h / rise) * slopeLen)
+              )
+            )
+          );
+        }
         const geo = new THREE.ExtrudeGeometry(shape, { depth: t1 - t0, bevelEnabled: false });
         geo.translate(0, 0, t0);
         geo.applyMatrix4(basis);

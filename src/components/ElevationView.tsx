@@ -13,6 +13,12 @@ import {
   getExteriorRuns,
   getBalconyRails,
   getChimney,
+  getGlassPanels,
+  getSkylightHeights,
+  getVoidWindows,
+  GLASS_WALL_H,
+  VOID_WINDOW_SILL,
+  VOID_WINDOW_TOP,
   getFloorRooms,
   getPorch,
   getRoofModel,
@@ -190,6 +196,27 @@ function buildFacade(project: HouseProject, side: WallSide) {
     for (const v of project.voids ?? []) {
       const { side: glassSide, y, x0, x1 } = getVoidGlazing(project, v);
       if (glassSide !== side) continue;
+      const small = getVoidWindows(v, x0, x1);
+      if (small.length > 0) {
+        parts.push({
+          near: nearness(y) + 0.01,
+          el: (
+            <g key={v.id}>
+              {small.map(([w0, w1]) => (
+                <g key={w0}>
+                  {rect('g', w0, w1, f2Base + VOID_WINDOW_SILL, f2Base + VOID_WINDOW_TOP, {
+                    fill: GLASS,
+                    stroke: trim,
+                    strokeWidth: 2.4,
+                  })}
+                  {rect('m', (w0 + w1) / 2 - 0.03, (w0 + w1) / 2 + 0.03, f2Base + VOID_WINDOW_SILL, f2Base + VOID_WINDOW_TOP, { fill: trim })}
+                </g>
+              ))}
+            </g>
+          ),
+        });
+        continue;
+      }
       const bays = Math.max(3, Math.round((x1 - x0) / 2.1));
       const h0 = f2Base - FLOOR_SLAB_H + 0.04;
       const h1 = roof.eaveY - 0.2;
@@ -206,6 +233,24 @@ function buildFacade(project: HouseProject, side: WallSide) {
         ),
       });
     }
+  }
+
+  // Sliding glass walls, drawn closed
+  for (const w of project.glassWalls ?? []) {
+    if (w.facing !== side) continue;
+    parts.push({
+      near: nearness(w.y) + 0.01,
+      el: (
+        <g key={w.id}>
+          {rect('f', w.x - 0.05, w.x + w.width + 0.05, PLINTH_H, PLINTH_H + GLASS_WALL_H + 0.05, { fill: trim, stroke: line, strokeWidth: 0.6 })}
+          {getGlassPanels(w, 0).map((p) => (
+            <g key={p.x}>
+              {rect('p', p.x + 0.035, p.x + p.width - 0.035, PLINTH_H + 0.05, PLINTH_H + GLASS_WALL_H - 0.02, { fill: GLASS })}
+            </g>
+          ))}
+        </g>
+      ),
+    });
   }
 
   // Daylight window of a stairwell that is not part of any upper-floor room
@@ -326,6 +371,34 @@ function buildFacade(project: HouseProject, side: WallSide) {
       });
     }
   });
+
+  // Skylights on the roof slope facing the viewer
+  for (const s of project.skylights ?? []) {
+    const h = getSkylightHeights(roof, project.roofType, s);
+    if (!h || project.roofType === 'flat') continue;
+    const [near0, near1, far0, far1] = {
+      south: [h.sw, h.se, h.nw, h.ne],
+      north: [h.nw, h.ne, h.sw, h.se],
+      east: [h.ne, h.se, h.nw, h.sw],
+      west: [h.nw, h.sw, h.ne, h.se],
+    }[side];
+    if (far0 < near0 + 0.05 || far1 < near1 + 0.05) continue;
+    const v0 = horizontal ? s.x : s.y;
+    const v1 = v0 + (horizontal ? s.width : s.depth);
+    const mid = horizontal ? s.y + s.depth / 2 : s.x + s.width / 2;
+    // Part of the slope, so it is hidden by whatever stands in front of the roof
+    const ridge = Math.max(
+      ...wings.map((w) => nearness(horizontal ? (w.minY + w.maxY) / 2 : (w.minX + w.maxX) / 2))
+    );
+    parts.push({
+      near: Math.max(nearness(mid), ridge) + 0.02,
+      el: poly(s.id, [[v0, near0], [v1, near1], [v1, far1], [v0, far0]], {
+        fill: GLASS,
+        stroke: '#6B7280',
+        strokeWidth: 1.6,
+      }),
+    });
+  }
 
   // --- Chimneys ----------------------------------------------------------
   for (const fp of project.fireplaces ?? []) {
@@ -486,6 +559,7 @@ export function ElevationView({ project }: ElevationViewProps) {
       extras.push('Entrésida');
     }
     if (
+      project.glassWalls?.some((w) => w.facing === side) ||
       project.rooms.some((r) => r.floor === 1 && r.openings.some((o) => o.type === 'sliding-door' && o.side === side))
     ) {
       extras.push('Mot altanen');

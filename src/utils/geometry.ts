@@ -2,11 +2,13 @@ import type {
   BuildStandard,
   Fireplace,
   FloorVoid,
+  GlassWall,
   HouseProject,
   MediaWall,
   Opening,
   Room,
   RoomType,
+  Skylight,
   Terrace,
   WallSide,
 } from '../types/architecture';
@@ -521,6 +523,12 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
     })),
+    glassWalls: project.glassWalls?.map((w) => ({
+      ...w,
+      x: flipX(w.x, w.width),
+      pocket: w.pocket === 'west' ? ('east' as const) : ('west' as const),
+    })),
+    skylights: project.skylights?.map((s) => ({ ...s, x: flipX(s.x, s.width) })),
     mediaWalls: project.mediaWalls?.map((m) => ({
       ...m,
       x: flipX(m.x, 0),
@@ -571,6 +579,12 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       startSide: flipSide(st.startSide),
       glassRailingSide: st.glassRailingSide ? flipSide(st.glassRailingSide) : undefined,
     })),
+    glassWalls: project.glassWalls?.map((w) => ({
+      ...w,
+      y: flipY(w.y, 0),
+      facing: w.facing === 'north' ? ('south' as const) : ('north' as const),
+    })),
+    skylights: project.skylights?.map((s) => ({ ...s, y: flipY(s.y, s.depth) })),
     mediaWalls: project.mediaWalls?.map((m) => ({
       ...m,
       y: flipY(m.y, 0),
@@ -773,9 +787,28 @@ export function getVoidGlazing(
 export function hasDiningArea(room: Room): boolean {
   return room.type === 'kitchen' && room.depth >= 6 && room.width >= 4;
 }
-/** Dining table centre, meters south of the kitchen's north wall, midway between wall and island */
-export function getDiningCenterY(room: Room): number {
-  return 2 + Math.max(0, (room.depth - 6.7) / 2);
+/**
+ * Dining table along x: its centre from the kitchen's north-west corner, its size and its chairs.
+ * Large kitchens get ten seats, four on each side and one at each end.
+ */
+export function getDiningSet(room: Room) {
+  const large = room.depth >= 8 && room.width >= 4.5;
+  // Leaves a passage along the kitchen's closed side
+  const shift = !large
+    ? 0
+    : room.openPlanSides?.includes('east')
+    ? 0.4
+    : room.openPlanSides?.includes('west')
+    ? -0.4
+    : 0;
+  return {
+    x: room.width / 2 + shift,
+    y: 2 + Math.max(0, (room.depth - 6.7) / 2),
+    length: large ? 2.8 : 2.2,
+    depth: large ? 1.05 : 0.95,
+    perSide: large ? 4 : 3,
+    ends: large,
+  };
 }
 
 /** True when a terrace lies on the south side of the house, so its outer edge is the south one */
@@ -972,9 +1005,13 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
         Math.abs(dirY > 0 ? cornerY - r.y : cornerY - r.y - r.depth) < 0.3
     );
     if (!room || getRoomMediaWalls(project, room).length === 0) return [];
+    // Clear of the tracks of a sliding glass wall beside the stove
+    const inset = (project.glassWalls ?? []).some((w) => fp.floor === 1 && Math.abs(w.y - cornerY) < 0.3)
+      ? 0.55
+      : 0;
     return [
-      [2.7, 0.75],
-      [2.45, 1.95],
+      [2.7, 0.75 + inset],
+      [2.45 - inset * 0.6, 1.95 + inset],
     ].map(([u, v]) => ({
       x: cornerX + dirX * u,
       y: cornerY + dirY * v,
@@ -983,4 +1020,71 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
       toY: cornerY + dirY * 0.4,
     }));
   });
+}
+
+/** Smaller windows along a void with `glazing: 'windows'`, evenly spread between x0 and x1 */
+export function getVoidWindows(v: FloorVoid, x0: number, x1: number): [number, number][] {
+  if (v.glazing !== 'windows') return [];
+  const width = Math.min(1.5, x1 - x0 - 0.4);
+  const count = Math.max(1, Math.round((x1 - x0) / 2.6));
+  const bay = (x1 - x0) / count;
+  return Array.from({ length: count }, (_, i) => {
+    const c = x0 + bay * (i + 0.5);
+    return [c - width / 2, c + width / 2];
+  });
+}
+/** Lower and upper edge of those windows above the upper floor */
+export const VOID_WINDOW_SILL = 1.15;
+export const VOID_WINDOW_TOP = 2.21;
+
+export const GLASS_WALL_H = 2.42;
+const GLASS_TRACK = 0.08;
+
+/** Depth of the wall that hides the panels, measured inwards from the wall line */
+export function getPocketDepth(w: GlassWall): number {
+  return w.panels * GLASS_TRACK + 0.1;
+}
+
+/** Extent along x of the wall that hides the panels */
+export function getPocketSpan(w: GlassWall): [number, number] {
+  return w.pocket === 'west' ? [w.x - w.pocketWidth, w.x] : [w.x + w.width, w.x + w.width + w.pocketWidth];
+}
+
+/**
+ * Panel positions when the wall is open to a given degree (0 closed, 1 fully open). The panel
+ * furthest from the pocket leads and takes the others with it, each on its own track.
+ */
+export function getGlassPanels(w: GlassWall, open: number): { x: number; y: number; width: number }[] {
+  const pitch = w.width / w.panels;
+  const parked = -(pitch + 0.05);
+  const lead = (w.panels - 1) * pitch + open * (parked - (w.panels - 1) * pitch);
+  const inward = w.facing === 'north' ? 1 : -1;
+  return Array.from({ length: w.panels }, (_, i) => {
+    const s = Math.min(i * pitch, lead);
+    return {
+      x: w.pocket === 'west' ? w.x + s : w.x + w.width - s - pitch,
+      y: w.y + inward * (i + 0.5) * GLASS_TRACK,
+      width: pitch,
+    };
+  });
+}
+
+/** Heights of the roof surface at the corners of a skylight, or null when it does not fit one slope */
+export function getSkylightHeights(
+  roof: RoofModel,
+  roofType: HouseProject['roofType'],
+  s: Skylight
+): { nw: number; ne: number; sw: number; se: number } | null {
+  const at = (x: number, y: number) => getRoofHeightAt(roof, roofType, x, y);
+  const nw = at(s.x, s.y);
+  const ne = at(s.x + s.width, s.y);
+  const sw = at(s.x, s.y + s.depth);
+  const se = at(s.x + s.width, s.y + s.depth);
+  const inside = roof.wings.some(
+    (w) => s.x > w.minX && s.x + s.width < w.maxX && s.y > w.minY && s.y + s.depth < w.maxY
+  );
+  const middle = at(s.x + s.width / 2, s.y + s.depth / 2);
+  // On a single slope opposite corners average to the height in the middle
+  const flat = Math.abs(nw + se - 2 * middle) < 0.02 && Math.abs(ne + sw - 2 * middle) < 0.02;
+  return inside && flat ? { nw, ne, sw, se } : null;
 }
