@@ -53,6 +53,9 @@ import {
   PORCH_DEPTH,
   SIDE_NORMAL,
   getFirstFlight,
+  FLOOR_SLAB_H,
+  getRiserCount,
+  getStairPlatforms,
   getStairwell,
   getStairwellWalls,
   snap,
@@ -2020,7 +2023,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 );
               }
 
-              const steps = 16;
+              const platforms = getStairPlatforms(st);
+              const top = platforms[platforms.length - 1];
+              const steps = getRiserCount(project.ceilingHeight + FLOOR_SLAB_H) - platforms.length - 1;
               // Upstairs only the opening is seen; downstairs the top of the stairs is open floor with headroom
               const well = getStairwell(st);
               const verticalRun = st.startSide === 'north' || st.startSide === 'south';
@@ -2037,6 +2042,19 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                      <rect x={wx - 3} y={wy - 1} width={ww + 6} height={wd + 2} />
                    </clipPath>
                  )}
+                  {activeFloor === 1 &&
+                    platforms.map((r, i) => (
+                      <rect
+                        key={i}
+                        x={r.x * SCALE}
+                        y={r.y * SCALE}
+                        width={r.width * SCALE}
+                        height={r.depth * SCALE}
+                        fill={['#F7F1E7', '#F1E7D8', '#EADCC8'][i % 3]}
+                        stroke="#8C7E6C"
+                        strokeWidth={1}
+                      />
+                    ))}
                  <g clipPath={activeFloor === 2 ? `url(#trapphal-${st.id})` : undefined}>
                   <rect
                     x={sx}
@@ -2083,6 +2101,14 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   {/* Direction arrow */}
                   {verticalRun && (
                     <g>
+                      {activeFloor === 1 && top && (
+                        <polyline
+                          points={`${(st.platforms?.turn === 'west' ? platforms[0].x + 0.2 : platforms[0].x + platforms[0].width - 0.2) * SCALE},${(top.y + top.depth / 2) * SCALE} ${sx + sw / 2},${(top.y + top.depth / 2) * SCALE} ${sx + sw / 2},${goesDownScreen ? sy + 10 : sy + sd - 10}`}
+                          fill="none"
+                          stroke="#274C77"
+                          strokeWidth={1.5}
+                        />
+                      )}
                       <line
                         x1={sx + sw / 2}
                         y1={goesDownScreen ? sy + 10 : sy + sd - 10}

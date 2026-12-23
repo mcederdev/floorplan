@@ -12,7 +12,7 @@ const BJORKHAGEN = furnishBjorkhagen({
   name: 'Villa Björkhagen',
   style: 'Liggande L-villa i 2 plan',
   description:
-    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, inhägnad pool och utekök i söderläge, solskydd på glas och takfönster, öppen rak trappa längs ytterväggen, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+    'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, inhägnad pool och utekök i söderläge, solskydd på glas och takfönster, öppen trappa med breda plattformar ner mot vardagsrummet, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
   roofType: 'gable',
   roofPitchDeg: 22,
   ceilingHeight: 2.7,
@@ -305,7 +305,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       x: 17.8,
       y: 9.9,
       width: 1.2,
-      depth: 1.2,
+      depth: 1.38,
       floorFinish: 'oak',
       openSides: ['north'],
       openPlanSides: ['west', 'south'],
@@ -330,12 +330,12 @@ const BJORKHAGEN = furnishBjorkhagen({
   staircases: [
     {
       id: 'vb-stair',
-      // Rak och öppen trappa längs ytterväggen, de nedersta stegen går in under plan 2
+      // Öppen trappa längs ytterväggen. Längst ner svänger den in mot rummet över tre breda plattformar.
       x: 17.8,
-      y: 11.1,
+      y: 11.28,
       width: 1.2,
-      depth: 3.9,
-      wellLength: 3.3,
+      depth: 3.12,
+      platforms: { turn: 'west', count: 3, depth: 1.68, tread: 0.45 },
       shape: 'straight',
       startSide: 'south',
       glassRailingSide: 'west',
