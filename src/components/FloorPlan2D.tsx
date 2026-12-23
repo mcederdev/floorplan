@@ -1757,80 +1757,6 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   );
                 })}
 
-            {/* TV walls: a freestanding wall is always drawn, speakers and sofa follow the furniture setting */}
-            {(project.mediaWalls ?? [])
-              .filter((m) => m.floor === activeFloor)
-              .map((m) => {
-                const n = SIDE_NORMAL[m.facing];
-                const layout = getMediaLayout(m);
-                const angle = (Math.atan2(-n.x, n.y) * 180) / Math.PI;
-                const half = (m.length / 2) * SCALE;
-                const thick = MEDIA_WALL_THICK * SCALE;
-                const tv = getScreenSize(m.screenInches).width * SCALE;
-                const sofaW = layout.sofaWidth * SCALE;
-                const seat = m.seatDistance * SCALE;
-                const speaker = { fill: '#2B2E33', rx: 1.5 };
-                const soft = { fill: 'rgba(255,255,255,0.85)', stroke: '#7A818C', strokeWidth: 1 };
-                return (
-                  <g key={m.id} pointerEvents="none" data-obstacle>
-                    <g transform={`translate(${m.x * SCALE} ${m.y * SCALE}) rotate(${angle})`}>
-                      {isMediaWallFreestanding(project, m) && (
-                        <rect x={-half} y={-thick} width={half * 2} height={thick} fill="#424750" />
-                      )}
-                      {showFurniture && (
-                        <>
-                          <rect
-                            x={-sofaW / 2 - 9}
-                            y={seat - 1.7 * SCALE}
-                            width={sofaW + 18}
-                            height={1.9 * SCALE}
-                            fill="rgba(130, 140, 155, 0.14)"
-                            stroke="#B3B9C2"
-                            strokeWidth={0.8}
-                            strokeDasharray="3 2"
-                          />
-                          <rect x={-sofaW / 2} y={seat - 0.46 * SCALE} width={sofaW} height={0.92 * SCALE} rx={3} {...soft} />
-                          <rect x={-sofaW / 2} y={seat + 0.22 * SCALE} width={sofaW} height={0.24 * SCALE} rx={2} {...soft} />
-                          <rect x={-0.55 * SCALE} y={seat - 1.4 * SCALE} width={1.1 * SCALE} height={0.6 * SCALE} rx={2} {...soft} />
-                          <rect
-                            x={(-layout.benchWidth / 2) * SCALE}
-                            y={0}
-                            width={layout.benchWidth * SCALE}
-                            height={0.4 * SCALE}
-                            {...soft}
-                          />
-                          {m.surround && (
-                            <>
-                              {layout.fronts.map(({ u, v }) => (
-                                <rect key={u} x={u * SCALE - 5} y={v * SCALE - 6.5} width={10} height={13} {...speaker} />
-                              ))}
-                              <rect x={-13} y={0.13 * SCALE} width={26} height={9} {...speaker} />
-                              <rect x={layout.sub.u * SCALE - 8} y={layout.sub.v * SCALE - 8} width={16} height={16} {...speaker} />
-                              {layout.rears.map(({ u, v }) => (
-                                <rect key={u} x={u * SCALE - 4} y={v * SCALE - 4} width={8} height={8} {...speaker} />
-                              ))}
-                            </>
-                          )}
-                        </>
-                      )}
-                      <rect x={-tv / 2} y={0} width={tv} height={4} fill="#274C77" />
-                    </g>
-                    <text
-                      x={(m.x + n.x * 0.62) * SCALE}
-                      y={(m.y + n.y * 0.62) * SCALE}
-                      transform={n.x !== 0 ? `rotate(-90 ${(m.x + n.x * 0.62) * SCALE} ${m.y * SCALE})` : undefined}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize={8.5}
-                      fontWeight={600}
-                      fill="#1E3B5C"
-                      fontFamily="DM Sans, sans-serif"
-                    >
-                      {m.label} · {m.screenInches}″
-                    </text>
-                  </g>
-                );
-              })}
             {showFurniture &&
               getStoveChairs(project)
                 .filter((c) => c.floor === activeFloor)
@@ -2165,6 +2091,85 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               );
             })}
 
+            {/* TV walls, above any stairs they hang under: a freestanding wall is always drawn, speakers and sofa follow the furniture setting */}
+            {(project.mediaWalls ?? [])
+              .filter((m) => m.floor === activeFloor)
+              .map((m) => {
+                const n = SIDE_NORMAL[m.facing];
+                const layout = getMediaLayout(m);
+                const angle = (Math.atan2(-n.x, n.y) * 180) / Math.PI;
+                const half = (m.length / 2) * SCALE;
+                const thick = MEDIA_WALL_THICK * SCALE;
+                const tv = getScreenSize(m.screenInches).width * SCALE;
+                const sofaW = layout.sofaWidth * SCALE;
+                const seat = m.seatDistance * SCALE;
+                const speaker = { fill: '#2B2E33', rx: 1.5 };
+                // The label stands clear of stairs above the TV
+                const stair = (project.staircases ?? []).find(
+                  (st) => m.x > st.x && m.x < st.x + st.width && m.y > st.y && m.y < st.y + st.depth
+                );
+                const labelAt = stair ? (n.x !== 0 ? stair.width : stair.depth) + 0.12 : 0.62;
+                const soft = { fill: 'rgba(255,255,255,0.85)', stroke: '#7A818C', strokeWidth: 1 };
+                return (
+                  <g key={m.id} pointerEvents="none" data-obstacle>
+                    <g transform={`translate(${m.x * SCALE} ${m.y * SCALE}) rotate(${angle})`}>
+                      {isMediaWallFreestanding(project, m) && (
+                        <rect x={-half} y={-thick} width={half * 2} height={thick} fill="#424750" />
+                      )}
+                      {showFurniture && (
+                        <>
+                          <rect
+                            x={-sofaW / 2 - 9}
+                            y={seat - 1.7 * SCALE}
+                            width={sofaW + 18}
+                            height={1.9 * SCALE}
+                            fill="rgba(130, 140, 155, 0.14)"
+                            stroke="#B3B9C2"
+                            strokeWidth={0.8}
+                            strokeDasharray="3 2"
+                          />
+                          <rect x={-sofaW / 2} y={seat - 0.46 * SCALE} width={sofaW} height={0.92 * SCALE} rx={3} {...soft} />
+                          <rect x={-sofaW / 2} y={seat + 0.22 * SCALE} width={sofaW} height={0.24 * SCALE} rx={2} {...soft} />
+                          <rect x={-0.55 * SCALE} y={seat - 1.4 * SCALE} width={1.1 * SCALE} height={0.6 * SCALE} rx={2} {...soft} />
+                          <rect
+                            x={(-layout.benchWidth / 2) * SCALE}
+                            y={0}
+                            width={layout.benchWidth * SCALE}
+                            height={0.4 * SCALE}
+                            {...soft}
+                          />
+                          {m.surround && (
+                            <>
+                              {layout.fronts.map(({ u, v }) => (
+                                <rect key={u} x={u * SCALE - 5} y={v * SCALE - 6.5} width={10} height={13} {...speaker} />
+                              ))}
+                              <rect x={-13} y={0.13 * SCALE} width={26} height={9} {...speaker} />
+                              <rect x={layout.sub.u * SCALE - 8} y={layout.sub.v * SCALE - 8} width={16} height={16} {...speaker} />
+                              {layout.rears.map(({ u, v }) => (
+                                <rect key={u} x={u * SCALE - 4} y={v * SCALE - 4} width={8} height={8} {...speaker} />
+                              ))}
+                            </>
+                          )}
+                        </>
+                      )}
+                      <rect x={-tv / 2} y={0} width={tv} height={4} fill="#274C77" />
+                    </g>
+                    <text
+                      x={(m.x + n.x * labelAt) * SCALE}
+                      y={(m.y + n.y * labelAt) * SCALE}
+                      transform={n.x !== 0 ? `rotate(-90 ${(m.x + n.x * labelAt) * SCALE} ${m.y * SCALE})` : undefined}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={8.5}
+                      fontWeight={600}
+                      fill="#1E3B5C"
+                      fontFamily="DM Sans, sans-serif"
+                    >
+                      {m.label} · {m.screenInches}″
+                    </text>
+                  </g>
+                );
+              })}
             {/* Sliding glass walls: closed panels on their tracks and the pocket they slide into */}
             {activeFloor === 1 &&
               (project.glassWalls ?? []).map((w) => {

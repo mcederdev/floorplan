@@ -59,6 +59,9 @@ const ROOMS: Record<string, Entry[]> = {
   ],
   'vb-living': [
     ['picture', 11.75, 16.04, 'n', 0.6, undefined, RUST],
+    // A seat by the fire
+    ['armchair', 16.3, 9.2, 'e', undefined, undefined, RUST],
+    ['side-table', 16.3, 9.85, 'e', 0.38],
     // Reading corner in the calm part of the room
     ['bookcase', 13.15, 15.9, 'n', 1.7],
     ['bookcase', 14.87, 15.9, 'n', 1.7],

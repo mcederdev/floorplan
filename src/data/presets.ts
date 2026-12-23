@@ -402,8 +402,9 @@ const BJORKHAGEN = furnishBjorkhagen({
       floor: 1,
       // I rät vinkel mot glasväggen, så att den inte speglas i skärmen
       x: 18.86,
-      y: 10.4,
-      length: 2.8,
+      // Under trappans höga del, drygt en meter från kaminen
+      y: 11.4,
+      length: 2.6,
       facing: 'west',
       screenInches: 75,
       surround: true,
