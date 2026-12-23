@@ -54,14 +54,13 @@ import {
   SIDE_NORMAL,
   getFirstFlight,
   FLOOR_SLAB_H,
-  getRiserCount,
-  getStairPlatforms,
-  getStairwell,
+  getRailingSpan,
   getStairwellWalls,
   snap,
 } from '../utils/geometry';
 import { getFurnishings } from '../utils/furnishings';
 import { GardenPlan } from './GardenPlan';
+import { StairPlan } from './StairPlan';
 import { TerraceStairsPlan } from './TerraceStairsPlan';
 import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { FurnishingSymbol } from './FurnishingSymbol';
@@ -1613,31 +1612,35 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     const isOpenRailing = room.openSides?.includes(side);
                     if (isOpenRailing) {
                       const horizontal = side === 'north' || side === 'south';
-                      const length = Math.hypot(bx - ax, by - ay);
+                      const [from, to] = getRailingSpan(project, room, side);
+                      const [rx0, ry0, rx1, ry1] = horizontal
+                        ? [from * SCALE, ay, to * SCALE, by]
+                        : [ax, from * SCALE, bx, to * SCALE];
+                      const length = (to - from) * SCALE;
                       const posts = Math.max(2, Math.round(length / (1.8 * SCALE)));
                       return (
                         <g key={side}>
                           <line
-                            x1={ax}
-                            y1={ay}
-                            x2={bx}
-                            y2={by}
+                            x1={rx0}
+                            y1={ry0}
+                            x2={rx1}
+                            y2={ry1}
                             stroke="#274C77"
                             strokeWidth={4}
                             strokeOpacity={0.22}
                           />
                           <line
-                            x1={ax}
-                            y1={ay}
-                            x2={bx}
-                            y2={by}
+                            x1={rx0}
+                            y1={ry0}
+                            x2={rx1}
+                            y2={ry1}
                             stroke="#274C77"
                             strokeWidth={1.6}
                           />
                           {Array.from({ length: posts + 1 }).map((_, idx) => {
                             const t = idx / posts;
-                            const px = ax + (bx - ax) * t;
-                            const py = ay + (by - ay) * t;
+                            const px = rx0 + (rx1 - rx0) * t;
+                            const py = ry0 + (ry1 - ry0) * t;
                             return (
                               <rect
                                 key={idx}
@@ -1949,145 +1952,15 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 );
               }
 
-              const platforms = getStairPlatforms(st);
-              const top = platforms[platforms.length - 1];
-              const steps = getRiserCount(project.ceilingHeight + FLOOR_SLAB_H) - platforms.length - 1;
-              // Upstairs only the opening is seen; downstairs the top of the stairs is open floor with headroom
-              const well = getStairwell(st);
-              const verticalRun = st.startSide === 'north' || st.startSide === 'south';
-              const goesDownScreen = st.startSide === 'north';
-              const railX = st.glassRailingSide === 'west' ? sx : st.glassRailingSide === 'east' ? sx + sw : null;
-
-              const outer = activeFloor === 2 ? getStairwellWalls(project, st) : [];
-              const [wx, wy, ww, wd] = [well.x, well.y, well.width, well.depth].map((n) => n * SCALE);
-              const clear = 0.24;
               return (
-                <g key={st.id} pointerEvents="none" data-obstacle>
-                 {activeFloor === 2 && (
-                   <clipPath id={`trapphal-${st.id}`}>
-                     <rect x={wx - 3} y={wy - 1} width={ww + 6} height={wd + 2} />
-                   </clipPath>
-                 )}
-                  {activeFloor === 1 &&
-                    platforms.map((r, i) => (
-                      <rect
-                        key={i}
-                        x={r.x * SCALE}
-                        y={r.y * SCALE}
-                        width={r.width * SCALE}
-                        height={r.depth * SCALE}
-                        fill={['#F7F1E7', '#F1E7D8', '#EADCC8'][i % 3]}
-                        stroke="#8C7E6C"
-                        strokeWidth={1}
-                      />
-                    ))}
-                 <g clipPath={activeFloor === 2 ? `url(#trapphal-${st.id})` : undefined}>
-                  <rect
-                    x={sx}
-                    y={sy}
-                    width={sw}
-                    height={sd}
-                    fill="#F5EFE6"
-                    fillOpacity={activeFloor === 2 ? 0.94 : 0.88}
-                    stroke="#5B5349"
-                    strokeWidth={1.1}
-                  />
-                  {activeFloor === 1 && verticalRun && (
-                    <rect
-                      x={sx + 1}
-                      y={goesDownScreen ? sy + sd * (1 - clear) : sy}
-                      width={sw - 2}
-                      height={sd * clear}
-                      fill="#FFFFFF"
-                      fillOpacity={0.75}
-                      stroke="#5B5349"
-                      strokeWidth={0.9}
-                      strokeDasharray="4 3"
-                    />
-                  )}
-                  {Array.from({ length: steps - 1 }).map((_, i) => {
-                    const t = (i + 1) / steps;
-                    if (verticalRun) {
-                      const ly = sy + t * sd;
-                      return <line key={i} x1={sx} y1={ly} x2={sx + sw} y2={ly} stroke="#9B8E7E" strokeWidth={0.85} />;
-                    }
-                    const lx = sx + t * sw;
-                    return <line key={i} x1={lx} y1={sy} x2={lx} y2={sy + sd} stroke="#9B8E7E" strokeWidth={0.85} />;
-                  })}
-                  {/* Sloping glass balustrade line */}
-                  {railX !== null && verticalRun && (
-                    <g>
-                      <line x1={railX} y1={sy} x2={railX} y2={sy + sd} stroke="#274C77" strokeWidth={4} strokeOpacity={0.22} />
-                      <line x1={railX} y1={sy} x2={railX} y2={sy + sd} stroke="#274C77" strokeWidth={1.8} />
-                      {[0, 0.33, 0.67, 1].map((t, idx) => (
-                        <rect key={idx} x={railX - 2.2} y={sy + t * sd - 2.2} width={4.4} height={4.4} fill="#274C77" />
-                      ))}
-                    </g>
-                  )}
-                  {/* Direction arrow */}
-                  {verticalRun && (
-                    <g>
-                      {activeFloor === 1 && top && (
-                        <polyline
-                          points={`${(st.platforms?.turn === 'west' ? platforms[0].x + 0.2 : platforms[0].x + platforms[0].width - 0.2) * SCALE},${(top.y + top.depth / 2) * SCALE} ${sx + sw / 2},${(top.y + top.depth / 2) * SCALE} ${sx + sw / 2},${goesDownScreen ? sy + 10 : sy + sd - 10}`}
-                          fill="none"
-                          stroke="#274C77"
-                          strokeWidth={1.5}
-                        />
-                      )}
-                      <line
-                        x1={sx + sw / 2}
-                        y1={goesDownScreen ? sy + 10 : sy + sd - 10}
-                        x2={sx + sw / 2}
-                        y2={goesDownScreen ? sy + sd - 12 : sy + 12}
-                        stroke="#274C77"
-                        strokeWidth={1.5}
-                      />
-                      <polyline
-                        points={
-                          goesDownScreen
-                            ? `${sx + sw / 2 - 5},${sy + sd - 18} ${sx + sw / 2},${sy + sd - 12} ${sx + sw / 2 + 5},${sy + sd - 18}`
-                            : `${sx + sw / 2 - 5},${sy + 18} ${sx + sw / 2},${sy + 12} ${sx + sw / 2 + 5},${sy + 18}`
-                        }
-                        fill="none"
-                        stroke="#274C77"
-                        strokeWidth={1.5}
-                      />
-                      <text
-                        x={sx + sw / 2}
-                        y={
-                          activeFloor === 1
-                            ? goesDownScreen ? sy + 24 : sy + sd - 16
-                            : goesDownScreen ? sy + sd - 26 : sy + 34
-                        }
-                        textAnchor="middle"
-                        fontSize={8.5}
-                        fontWeight={600}
-                        fill="#1E3B5C"
-                        stroke="#F5EFE6"
-                        strokeWidth={5}
-                        style={{ paintOrder: 'stroke' }}
-                        fontFamily="DM Sans, sans-serif"
-                      >
-                        {activeFloor === 1 ? 'Upp' : 'Ner'}
-                      </text>
-                    </g>
-                  )}
-                 </g>
-                  {/* Outer walls round the opening upstairs */}
-                  {outer.map((side) => (
-                    <line
-                      key={side}
-                      x1={side === 'east' ? wx + ww : wx}
-                      y1={side === 'south' ? wy + wd : wy}
-                      x2={side === 'west' ? wx : wx + ww}
-                      y2={side === 'north' ? wy : wy + wd}
-                      stroke="#1D2025"
-                      strokeWidth={9}
-                      strokeLinecap="square"
-                    />
-                  ))}
-                </g>
+                <StairPlan
+                  key={st.id}
+                  stair={st}
+                  rise={project.ceilingHeight + FLOOR_SLAB_H}
+                  scale={SCALE}
+                  floor={activeFloor === 2 ? 2 : 1}
+                  walls={getStairwellWalls(project, st)}
+                />
               );
             })}
 

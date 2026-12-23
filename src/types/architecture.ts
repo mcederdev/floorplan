@@ -173,7 +173,7 @@ export interface Staircase {
   width: number;
   depth: number;
   /** Optional staircase geometry ('u-turn' builds two flights + mid-landing) */
-  shape?: 'straight' | 'u-turn';
+  shape?: 'straight' | 'u-turn' | 'spiral';
   /** Which end starts on Floor 1 going up toward Floor 2 */
   startSide: WallSide;
   /** Straight stairs: length of the opening in the upper floor, from the top step, when it is shorter than the stairs */
@@ -183,6 +183,12 @@ export interface Staircase {
    * `depth` is the size of the top one past the foot, `tread` how far each lower one reaches outside the one above.
    */
   platforms?: { turn: 'west' | 'east'; count: number; depth: number; tread: number };
+  /** Straight stairs from the north or south: three turning steps at the foot, `depth` deep past it */
+  winders?: { turn: 'west' | 'east'; depth: number };
+  /** Treads fixed in the wall, without stringers */
+  floating?: boolean;
+  /** Railings on both sides, for stairs that stand free in a room */
+  railings?: 'both';
   /** U-turn stairs: the half with the first flight, otherwise east from the north and west from the south */
   firstFlight?: 'west' | 'east';
   /** Exposed side that receives a sloping glass balustrade railing */

@@ -219,7 +219,7 @@ export function sanitizeArchitectProject(
     ...prev,
     id: text(s.id, `stair-${i}`),
     ...box(s, 0.8, 6),
-    shape: oneOf(s.shape, ['straight', 'u-turn'], prev?.shape ?? 'straight'),
+    shape: oneOf(s.shape, ['straight', 'u-turn', 'spiral'], prev?.shape ?? 'straight'),
     startSide: oneOf(s.startSide, SIDES, prev?.startSide ?? 'south'),
     firstFlight:
       s.firstFlight === undefined ? prev?.firstFlight : oneOf(s.firstFlight, ['west', 'east'], prev?.firstFlight ?? 'west'),
@@ -230,7 +230,19 @@ export function sanitizeArchitectProject(
           depth: meters(s.platforms.depth, 1.2, 0.8, 2.5),
           tread: meters(s.platforms.tread, 0.45, 0.25, 0.8),
         }
-      : prev?.platforms,
+      : isRaw(s.winders) || s.platforms === null
+        ? undefined
+        : prev?.platforms,
+    winders: isRaw(s.winders)
+      ? {
+          turn: oneOf(s.winders.turn, ['west', 'east'], prev?.winders?.turn ?? 'west'),
+          depth: meters(s.winders.depth, 1.2, 0.8, 2.5),
+        }
+      : isRaw(s.platforms) || s.winders === null
+        ? undefined
+        : prev?.winders,
+    floating: typeof s.floating === 'boolean' ? s.floating : prev?.floating,
+    railings: s.railings === undefined ? prev?.railings : s.railings === 'both' ? 'both' : undefined,
   }));
   const fireplaces = merge<Fireplace>('fireplaces', 3, (f, i, prev) => ({
     id: text(f.id, `kamin-${i}`),
