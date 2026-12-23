@@ -1,5 +1,14 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelRightOpen } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Box,
+  Building2,
+  Download,
+  LayoutDashboard,
+  Loader2,
+  MessageSquareText,
+  PanelRightOpen,
+  Table2,
+} from 'lucide-react';
 import { PRESET_PROJECTS } from './data/presets';
 import {
   type ActiveTab,
@@ -10,7 +19,7 @@ import {
   type Room,
 } from './types/architecture';
 import { FloorPlan2D, type FloorPlan2DHandle } from './components/FloorPlan2D';
-import { HouseViewer3D, type HouseViewer3DHandle } from './components/HouseViewer3D';
+import type { HouseViewer3DHandle } from './components/HouseViewer3D';
 import { ElevationView } from './components/ElevationView';
 import { AreaSchedule } from './components/AreaSchedule';
 import { ArchitectPanel } from './components/ArchitectPanel';
@@ -24,6 +33,18 @@ import {
   mirrorProjectHorizontally,
   mirrorProjectVertically,
 } from './utils/geometry';
+
+// Three.js is by far the largest part of the app, so it loads when the 3D tab first opens
+const HouseViewer3D = lazy(() =>
+  import('./components/HouseViewer3D').then((m) => ({ default: m.HouseViewer3D }))
+);
+
+const TABS = [
+  { id: 'plan', label: 'Planritning', short: 'Plan', icon: LayoutDashboard },
+  { id: 'model3d', label: '3D-modell', short: '3D', icon: Box },
+  { id: 'elevation', label: 'Fasader', short: 'Fasader', icon: Building2 },
+  { id: 'schedule', label: 'Rum & yta', short: 'Ytor', icon: Table2 },
+] as const satisfies readonly { id: ActiveTab; label: string; short: string; icon: unknown }[];
 
 const STORAGE_KEY = 'ritstudio_projects_v24';
 const ACTIVE_KEY = 'ritstudio_active_id_v24';
@@ -39,9 +60,32 @@ function createWelcomeMessage(project: HouseProject): ArchitectMessage {
   return {
     id: 'welcome',
     role: 'architect',
-    content: `Vardagsrummet har fått en hörnkamin i nordöstra hörnet, med rökrör upp genom det öppna ryggåstaket. Östfönstret är flyttat söderut och glasfasaden i norr slutar strax före kaminen, så inget glas hamnar bakom den. (${stats.boa} m² boa).`,
+    content: `Välkommen! Här är **${project.name}**, ${stats.boa} m² boarea. Tryck på ett rum i planritningen för att ändra mått, fönster och dörrar, eller skriv här vad du vill göra så ritar jag om huset.`,
     timestamp: new Date().toISOString(),
   };
+}
+
+/**
+ * When the storage version is bumped, untouched templates are replaced by the new ones, but
+ * everything the user has drawn or changed is carried over from the latest older version.
+ */
+function loadOlderProjects(): HouseProject[] {
+  const versionOf = (key: string) => Number(/^ritstudio_projects_v(\d+)$/.exec(key)?.[1] ?? NaN);
+  const current = versionOf(STORAGE_KEY);
+  const newest = Object.keys(localStorage)
+    .filter((k) => versionOf(k) < current)
+    .sort((a, b) => versionOf(b) - versionOf(a))[0];
+  const parsed: unknown = newest ? JSON.parse(localStorage.getItem(newest) ?? '[]') : [];
+  if (!Array.isArray(parsed)) return [];
+  // Templates carry a whole-hour timestamp, saved edits always have milliseconds
+  const isEdited = (p: HouseProject) => /\.\d+Z$/.test(p.updatedAt ?? '');
+  return parsed
+    .filter((p): p is HouseProject => Array.isArray(p?.rooms) && isEdited(p))
+    .map((p) =>
+      PRESET_PROJECTS.some((preset) => preset.id === p.id)
+        ? { ...p, id: makeId(p.id), name: `${p.name} (tidigare version)` }
+        : p
+    );
 }
 
 function loadInitialState(): { projects: HouseProject[]; active: HouseProject } {
@@ -59,7 +103,13 @@ function loadInitialState(): { projects: HouseProject[]; active: HouseProject } 
     // Fallback to default preset
   }
   const starter = JSON.parse(JSON.stringify(PRESET_PROJECTS[0])) as HouseProject;
-  return { projects: [starter], active: starter };
+  let older: HouseProject[] = [];
+  try {
+    older = loadOlderProjects();
+  } catch {
+    // Unreadable older data must never stop the app from starting
+  }
+  return { projects: [starter, ...older], active: starter };
 }
 
 export default function App() {
@@ -331,7 +381,7 @@ export default function App() {
   const selectedRoom = project.rooms.find((r) => r.id === selectedRoomId) ?? null;
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#F4F5F7]">
+    <div className="flex flex-col h-dvh w-full overflow-hidden bg-[#F4F5F7]">
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
       <header className="no-print h-14 px-5 bg-white border-b border-[#DADDE2] flex items-center justify-between gap-8 shrink-0">
         {/* Zone 1: Single text wordmark */}
@@ -347,15 +397,8 @@ export default function App() {
         </a>
 
         {/* Zone 2: Clean single-line navigation tabs */}
-        <nav className="flex items-center gap-5 sm:gap-7 overflow-x-auto text-sm font-medium">
-          {(
-            [
-              ['plan', 'Planritning'],
-              ['model3d', '3D-modell'],
-              ['elevation', 'Fasader'],
-              ['schedule', 'Rum & yta'],
-            ] as [ActiveTab, string][]
-          ).map(([tab, label]) => (
+        <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+          {TABS.map(({ id: tab, label }) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -376,7 +419,11 @@ export default function App() {
             onClick={() => setShowExport(true)}
             className="px-4 py-2 text-xs font-medium text-white bg-[#274C77] hover:bg-[#1E3B5C] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Spara & exportera
+            <span className="hidden sm:inline">Spara & exportera</span>
+            <span className="sm:hidden inline-flex items-center gap-1.5">
+              <Download className="w-3.5 h-3.5" />
+              Spara
+            </span>
           </button>
         </div>
       </header>
@@ -411,6 +458,14 @@ export default function App() {
           )}
 
           {activeTab === 'model3d' && (
+            <Suspense
+              fallback={
+                <div className="h-full flex items-center justify-center gap-2 text-sm text-[#555B66]">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Bygger 3D-modellen…
+                </div>
+              }
+            >
             <HouseViewer3D
               ref={viewer3dRef}
               project={project}
@@ -440,6 +495,7 @@ export default function App() {
                 )
               }
             />
+            </Suspense>
           )}
 
           {activeTab === 'elevation' && <ElevationView project={project} />}
@@ -462,7 +518,7 @@ export default function App() {
           {!showArchitect && (
             <button
               onClick={() => setShowArchitect(true)}
-              className="no-print absolute top-4 right-4 z-20 inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#DADDE2] shadow-sm rounded-md text-xs font-medium text-[#17191D] hover:bg-[#F4F5F7] cursor-pointer"
+              className="no-print absolute top-4 right-4 z-20 hidden lg:inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#DADDE2] shadow-sm rounded-md text-xs font-medium text-[#17191D] hover:bg-[#F4F5F7] cursor-pointer"
             >
               <PanelRightOpen className="w-4 h-4 text-[#274C77]" />
               Arkitekt
@@ -504,9 +560,61 @@ export default function App() {
         )}
       </div>
 
+      {/* Bottom navigation on phones */}
+      <nav className="no-print md:hidden shrink-0 grid grid-cols-5 bg-white border-t border-[#DADDE2] pb-[env(safe-area-inset-bottom)]">
+        {TABS.map(({ id: tab, short, icon: Icon }) => (
+          <button
+            key={tab}
+            onClick={() => {
+              setActiveTab(tab);
+              setShowArchitect(false);
+            }}
+            aria-current={activeTab === tab ? 'page' : undefined}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+              activeTab === tab ? 'text-[#274C77]' : 'text-[#555B66]'
+            }`}
+          >
+            <Icon className="w-5 h-5" />
+            {short}
+          </button>
+        ))}
+        <button
+          onClick={() => {
+            setSelectedRoomId(null);
+            setShowArchitect(true);
+          }}
+          className="flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium text-[#555B66] cursor-pointer"
+        >
+          <MessageSquareText className="w-5 h-5" />
+          Arkitekt
+        </button>
+      </nav>
+      {/* Tablets have the top tabs but no side panel */}
+      {!showArchitect && (
+        <button
+          onClick={() => setShowArchitect(true)}
+          className="no-print hidden md:inline-flex lg:hidden fixed bottom-14 right-4 z-30 items-center gap-1.5 px-3.5 py-2.5 bg-white border border-[#DADDE2] shadow-md rounded-full text-xs font-medium text-[#17191D] cursor-pointer"
+        >
+          <MessageSquareText className="w-4 h-4 text-[#274C77]" />
+          Arkitekt
+        </button>
+      )}
+
+      {/* Room editor when the side panel is closed: a sheet on small screens, a card on large ones */}
+      {selectedRoom && activeTab === 'plan' && !showArchitect && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-40 max-h-[48dvh] lg:left-auto lg:right-4 lg:bottom-12 lg:w-[340px] lg:max-h-[70dvh] lg:rounded-lg overflow-y-auto bg-white shadow-2xl pb-[env(safe-area-inset-bottom)]">
+          <RoomInspector
+            room={selectedRoom}
+            onUpdate={(patch, commit) => handleUpdateRoom(selectedRoom.id, patch, commit ?? true)}
+            onDelete={() => handleDeleteRoom(selectedRoom.id)}
+            onClose={() => setSelectedRoomId(null)}
+          />
+        </div>
+      )}
+
       {/* Mobile slide-up sheet for Architect when narrow screen */}
       {showArchitect && (
-        <div className="no-print lg:hidden fixed inset-x-0 bottom-0 z-40 h-[44vh] border-t border-[#DADDE2] shadow-2xl bg-white">
+        <div className="no-print lg:hidden fixed inset-x-0 bottom-0 z-40 h-[60dvh] border-t border-[#DADDE2] shadow-2xl bg-white">
           <ArchitectPanel
             messages={messages}
             suggestedPrompts={suggestedPrompts}
@@ -582,7 +690,7 @@ export default function App() {
 
       {/* Subtle transient feedback toast */}
       {toast && (
-        <div className="no-print fixed bottom-5 left-5 z-50 px-3.5 py-2 bg-[#17191D] text-white text-xs font-medium rounded-md shadow-lg pointer-events-none">
+        <div className="no-print fixed bottom-20 md:bottom-5 left-5 z-50 px-3.5 py-2 bg-[#17191D] text-white text-xs font-medium rounded-md shadow-lg pointer-events-none">
           {toast}
         </div>
       )}

@@ -3,315 +3,541 @@ import {
   FACADE_META,
   ROOF_TYPE_LABELS,
   type HouseProject,
+  type Room,
   type WallSide,
 } from '../types/architecture';
 import {
-  calcTotalArea,
+  FLOOR_SLAB_H,
+  PLINTH_H,
   getBounds,
+  getExteriorRuns,
+  getFireplaceShape,
   getFloorRooms,
+  getRoofHeightAt,
+  getRoofModel,
+  getShellRooms,
+  getVoidGlazing,
   hasSecondFloor,
   isExteriorSide,
+  isTerraceSouth,
 } from '../utils/geometry';
 
 interface ElevationViewProps {
   project: HouseProject;
 }
 
-const DIRECTIONS: { side: WallSide; title: string; subtitle: string }[] = [
-  { side: 'south', title: 'Söderfasad', subtitle: 'Mot trädgård & sol' },
-  { side: 'north', title: 'Norrfasad', subtitle: 'Entrésida' },
-  { side: 'east', title: 'Österfasad', subtitle: 'Morgonsol' },
-  { side: 'west', title: 'Västerfasad', subtitle: 'Kvällssol' },
+const DIRECTIONS: { side: WallSide; title: string }[] = [
+  { side: 'south', title: 'Söderfasad' },
+  { side: 'north', title: 'Norrfasad' },
+  { side: 'east', title: 'Österfasad' },
+  { side: 'west', title: 'Västerfasad' },
 ];
 
-export function ElevationView({ project }: ElevationViewProps) {
-  const facade = FACADE_META[project.facadeMaterial];
-  const stats = useMemo(() => calcTotalArea(project), [project]);
-  const f1Rooms = useMemo(() => getFloorRooms(project, 1), [project]);
-  const f2Rooms = useMemo(() => getFloorRooms(project, 2), [project]);
-  const twoStory = hasSecondFloor(project);
-  const f1Bounds = useMemo(() => getBounds(f1Rooms), [f1Rooms]);
+const LIGHT: Record<WallSide, string> = {
+  south: 'Sol mitt på dagen',
+  north: 'Skuggsida',
+  east: 'Morgonsol',
+  west: 'Kvällssol',
+};
 
-  const wallH = twoStory
-    ? project.ceilingHeight * 2 + 0.3
-    : project.ceilingHeight;
-  const plinthH = 0.38;
-  const eaveY = plinthH + wallH;
-  const ridgeH = stats.ridgeHeight;
+const GLASS = '#BCD3E4';
+const S = 40; // drawing units per meter
+
+const sv = (n: number, digits = 1) => n.toFixed(digits).replace('.', ',');
+
+/** One drawn part of the facade; parts are painted from the furthest to the nearest */
+interface Part {
+  near: number;
+  el: React.ReactNode;
+}
+
+function buildFacade(project: HouseProject, side: WallSide) {
+  const f1 = getFloorRooms(project, 1);
+  const twoStory = hasSecondFloor(project);
+  const shell = getShellRooms(project);
+  const roof = getRoofModel(project);
+  const horizontal = side === 'south' || side === 'north';
+  const entry = f1.find((r) => r.openings.some((o) => o.type === 'front-door'));
+  const door = entry?.openings.find((o) => o.type === 'front-door');
+  // The entrance canopy sticks out from the house and has to fit inside the frame
+  const canopy =
+    entry && door && (door.side === 'south' || door.side === 'north')
+      ? [
+          {
+            x: entry.x + door.offset + door.width / 2 - 1.82,
+            y: door.side === 'south' ? entry.y + entry.depth : entry.y - 1.97,
+            width: 3.64,
+            depth: 1.97,
+          },
+        ]
+      : [];
+  const all = getBounds([...f1, ...shell], [...project.terraces, ...canopy]);
+  const house = getBounds([...f1, ...shell]);
+  const facade = FACADE_META[project.facadeMaterial];
+  const cladding = `url(#cladding-${side})`;
+  const trim = project.trimColor;
+  // Thin outlines have to stand out against dark cladding
+  const line = '#0F1114';
+
+  const min = horizontal ? all.minX : all.minY;
+  const max = horizontal ? all.maxX : all.maxY;
+  // Seen from outside: the west end is to the left on the south facade, and so on
+  const mirrored = side === 'north' || side === 'east';
+  const at = (v: number) => (mirrored ? max - v : v - min) * S;
+  const nearness = (coord: number) => (side === 'south' || side === 'east' ? coord : -coord);
+  const Y = (h: number) => -h * S;
+  const parts: Part[] = [];
+
+  const rect = (
+    key: string,
+    v0: number,
+    v1: number,
+    h0: number,
+    h1: number,
+    props: React.SVGProps<SVGRectElement>
+  ) => (
+    <rect
+      key={key}
+      x={Math.min(at(v0), at(v1))}
+      y={Y(h1)}
+      width={Math.abs(v1 - v0) * S}
+      height={Math.max(0, h1 - h0) * S}
+      {...props}
+    />
+  );
+  const poly = (key: string, pts: [number, number][], props: React.SVGProps<SVGPolygonElement>) => (
+    <polygon key={key} points={pts.map(([v, h]) => `${at(v)},${Y(h)}`).join(' ')} {...props} />
+  );
+
+  // --- Walls -------------------------------------------------------------
+  const f2Base = PLINTH_H + project.ceilingHeight + FLOOR_SLAB_H;
+  const f1Top = twoStory ? f2Base : roof.eaveY;
+  getExteriorRuns(f1, side).forEach((run, i) => {
+    parts.push({
+      near: nearness(run.coord),
+      el: (
+        <g key={`w1-${i}`}>
+          {rect('plinth', run.from, run.to, 0, PLINTH_H, { fill: '#B4B8BE', stroke: '#4D525B', strokeWidth: 0.8 })}
+          {rect('wall', run.from, run.to, PLINTH_H, f1Top, { fill: cladding, stroke: line, strokeWidth: 0.8 })}
+        </g>
+      ),
+    });
+  });
+  if (twoStory) {
+    getExteriorRuns(shell, side).forEach((run, i) => {
+      parts.push({
+        near: nearness(run.coord),
+        el: rect(`w2-${i}`, run.from, run.to, f2Base, roof.eaveY, {
+          fill: cladding,
+          stroke: line,
+          strokeWidth: 0.8,
+        }),
+      });
+    });
+  }
+
+  // --- Windows & doors ---------------------------------------------------
+  const drawOpenings = (rooms: Room[], base: number) => {
+    for (const room of rooms) {
+      if (!isExteriorSide(room, side, rooms)) continue;
+      const wall = horizontal
+        ? side === 'north'
+          ? room.y
+          : room.y + room.depth
+        : side === 'west'
+        ? room.x
+        : room.x + room.width;
+      const start = horizontal ? room.x : room.y;
+      for (const op of room.openings) {
+        if (op.side !== side || op.type === 'arch') continue;
+        const v0 = start + op.offset;
+        const v1 = v0 + op.width;
+        const isDoor = op.type === 'door' || op.type === 'front-door';
+        const tall = isDoor || op.type === 'sliding-door';
+        const h0 = tall ? base : base + 0.83;
+        const h1 = tall ? base + 2.15 : base + 2.21;
+        const mid = (v0 + v1) / 2;
+        parts.push({
+          near: nearness(wall) + 0.01,
+          el: (
+            <g key={op.id}>
+              {rect('f', v0 - 0.06, v1 + 0.06, tall ? h0 : h0 - 0.06, h1 + 0.06, { fill: trim, stroke: line, strokeWidth: 0.6 })}
+              {rect('p', v0, v1, h0, h1, { fill: op.type === 'front-door' ? '#9A7550' : isDoor ? '#5A6069' : GLASS })}
+              {!isDoor && op.width >= 1.5 && rect('m', mid - 0.03, mid + 0.03, h0, h1, { fill: trim })}
+              {!isDoor && (
+                <line
+                  x1={at(v0 + op.width * 0.12)}
+                  y1={Y(h0 + (h1 - h0) * 0.62)}
+                  x2={at(v0 + op.width * 0.34)}
+                  y2={Y(h0 + (h1 - h0) * 0.92)}
+                  stroke="#FFFFFF"
+                  strokeOpacity={0.7}
+                  strokeWidth={1.2}
+                />
+              )}
+            </g>
+          ),
+        });
+      }
+    }
+  };
+  drawOpenings(f1, PLINTH_H);
+  if (twoStory) drawOpenings(getFloorRooms(project, 2), f2Base);
+
+  // Tall glazing in front of double-height voids
+  if (horizontal && twoStory) {
+    for (const v of project.voids ?? []) {
+      const { side: glassSide, y, x0, x1 } = getVoidGlazing(project, v);
+      if (glassSide !== side) continue;
+      const bays = Math.max(3, Math.round((x1 - x0) / 2.1));
+      const h0 = f2Base - FLOOR_SLAB_H + 0.04;
+      const h1 = roof.eaveY - 0.2;
+      parts.push({
+        near: nearness(y) + 0.01,
+        el: (
+          <g key={v.id}>
+            {rect('g', x0, x1, h0, h1, { fill: GLASS, stroke: trim, strokeWidth: 2.4 })}
+            {Array.from({ length: bays - 1 }, (_, b) => {
+              const mx = x0 + ((x1 - x0) * (b + 1)) / bays;
+              return rect(`m${b}`, mx - 0.05, mx + 0.05, h0, h1, { fill: trim });
+            })}
+          </g>
+        ),
+      });
+    }
+  }
+
+  // Daylight window of a stairwell that is not part of any upper-floor room
+  if (side === 'east' && twoStory) {
+    const f2 = getFloorRooms(project, 2);
+    for (const st of project.staircases ?? []) {
+      const x1 = st.x + st.width;
+      const inside = [...f2, ...(project.voids ?? [])].some(
+        (r) =>
+          r.x <= st.x + 0.1 &&
+          r.x + r.width >= x1 - 0.1 &&
+          r.y <= st.y + 0.1 &&
+          r.y + r.depth >= st.y + st.depth - 0.1
+      );
+      if (inside || Math.abs(x1 - getBounds(f1).maxX) > 0.15) continue;
+      const w = Math.min(1.2, st.depth - 0.8);
+      const c = st.y + st.depth / 2;
+      parts.push({
+        near: nearness(x1) + 0.01,
+        el: rect(st.id, c - w / 2, c + w / 2, f2Base + 0.83, f2Base + 2.21, {
+          fill: GLASS,
+          stroke: trim,
+          strokeWidth: 3,
+        }),
+      });
+    }
+  }
+
+  // --- Roof --------------------------------------------------------------
+  const { wings, rises, eaveY, overhang } = roof;
+  const roofFill = { fill: project.roofColor, stroke: line, strokeWidth: 1 };
+  const main = wings[0];
+  wings.forEach((wing, i) => {
+    const rise = rises[i];
+    const v0 = (horizontal ? wing.minX : wing.minY) - overhang;
+    const v1 = (horizontal ? wing.maxX : wing.maxY) + overhang;
+    const mid = (v0 + v1) / 2;
+    const nearEdge = horizontal
+      ? nearness(side === 'south' ? wing.maxY : wing.minY)
+      : nearness(side === 'east' ? wing.maxX : wing.minX);
+    const ridgeNear = horizontal
+      ? nearness((wing.minY + wing.maxY) / 2)
+      : nearness((wing.minX + wing.maxX) / 2);
+    const ridgeAlongView = (wing.ridgeAxis === 'x') === horizontal;
+
+    if (project.roofType === 'flat') {
+      parts.push({ near: nearEdge + 0.02, el: rect(`r${i}`, v0, v1, eaveY, eaveY + 0.42, roofFill) });
+      return;
+    }
+    if (project.roofType === 'hip') {
+      parts.push({ near: ridgeNear, el: poly(`r${i}`, [[v0, eaveY], [mid, eaveY + rise], [v1, eaveY]], roofFill) });
+      return;
+    }
+    if (project.roofType === 'shed') {
+      // The high side faces north (ridge along x) or east (ridge along y)
+      if (ridgeAlongView) {
+        const highSide = horizontal ? side === 'north' : side === 'east';
+        parts.push({
+          near: highSide ? nearEdge + 0.02 : ridgeNear,
+          el: (
+            <g key={`r${i}`}>
+              {rect('a', v0, v1, eaveY, eaveY + rise, { ...roofFill, ...(highSide ? { fill: cladding } : {}) })}
+              {highSide && rect('b', v0, v1, eaveY + rise - 0.26, eaveY + rise, roofFill)}
+            </g>
+          ),
+        });
+      } else {
+        const high = horizontal ? v1 : v0;
+        const low = horizontal ? v0 : v1;
+        parts.push({
+          near: nearEdge + 0.02,
+          el: (
+            <g key={`r${i}`}>
+              {poly('a', [[low, eaveY], [high, eaveY], [high, eaveY + rise - 0.26]], { fill: cladding })}
+              {poly('b', [[low, eaveY], [low, eaveY + 0.26], [high, eaveY + rise], [high, eaveY + rise - 0.26]], roofFill)}
+            </g>
+          ),
+        });
+      }
+      return;
+    }
+
+    if (ridgeAlongView) {
+      const isSide = i > 0 && wing.ridgeAxis !== main.ridgeAxis;
+      let pts: [number, number][] = [[v0, eaveY - 0.1], [v0, eaveY + rise + 0.12], [v1, eaveY + rise + 0.12], [v1, eaveY - 0.1]];
+      if (isSide) {
+        // The side wing ends along the valley where it meets the main roof
+        const mc = horizontal ? (main.minX + main.maxX) / 2 : (main.minY + main.maxY) / 2;
+        const mHalf = (horizontal ? main.width : main.depth) / 2 + overhang;
+        const dir = Math.sign(mid - mc) || 1;
+        const valley = (h: number) => mc + dir * mHalf * (1 - h / rises[0]);
+        const outer = dir > 0 ? v1 : v0;
+        pts = [[outer, eaveY - 0.1], [outer, eaveY + rise + 0.12], [valley(rise), eaveY + rise + 0.12], [valley(0), eaveY - 0.1]];
+      }
+      parts.push({ near: ridgeNear, el: poly(`r${i}`, pts, roofFill) });
+    } else {
+      const edge = 0.24;
+      const heel = eaveY + (rise * overhang) / ((v1 - v0) / 2);
+      parts.push({
+        near: nearEdge + 0.02,
+        el: (
+          <g key={`r${i}`}>
+            {poly('gable', [[v0 + overhang, eaveY], [v0 + overhang, heel], [mid, eaveY + rise], [v1 - overhang, heel], [v1 - overhang, eaveY]], { fill: cladding })}
+            {poly(
+              'edge',
+              [
+                [v0, eaveY - edge / 2],
+                [v0, eaveY + edge / 2],
+                [mid, eaveY + rise + edge / 2],
+                [v1, eaveY + edge / 2],
+                [v1, eaveY - edge / 2],
+                [mid, eaveY + rise - edge / 2],
+              ],
+              roofFill
+            )}
+          </g>
+        ),
+      });
+    }
+  });
+
+  // --- Chimneys ----------------------------------------------------------
+  for (const fp of project.fireplaces ?? []) {
+    const { flue } = getFireplaceShape(fp);
+    const base = getRoofHeightAt(roof, project.roofType, flue.x, flue.y) - 0.1;
+    const v = horizontal ? flue.x : flue.y;
+    parts.push({
+      near: nearness(horizontal ? flue.y : flue.x),
+      el: (
+        <g key={fp.id}>
+          {rect('p', v - 0.15, v + 0.15, base, base + 1.35, { fill: '#3A3E44', stroke: line, strokeWidth: 0.8 })}
+          {rect('c', v - 0.23, v + 0.23, base + 1.4, base + 1.46, { fill: '#3A3E44', stroke: line, strokeWidth: 0.6 })}
+        </g>
+      ),
+    });
+  }
+
+  // --- Terraces, balconies and pergola ------------------------------------
+  for (const t of project.terraces) {
+    const v0 = horizontal ? t.x : t.y;
+    const v1 = v0 + (horizontal ? t.width : t.depth);
+    const near = horizontal
+      ? nearness(side === 'south' ? t.y + t.depth : t.y)
+      : nearness(side === 'east' ? t.x + t.width : t.x);
+    const wood = { fill: '#C9AE88', stroke: '#7D6645', strokeWidth: 0.8 };
+    if ((t.floor ?? 1) === 2) {
+      const deck = f2Base - 0.12;
+      const under = f1.filter(
+        (r) => r.x < t.x + t.width - 0.1 && r.x + r.width > t.x + 0.1 && r.y + r.depth > t.y + 0.1 && r.y < t.y + t.depth
+      );
+      const south = isTerraceSouth(project, t);
+      const projects =
+        under.length > 0 &&
+        (south
+          ? t.y + t.depth - Math.max(...under.map((r) => r.y + r.depth))
+          : Math.min(...under.map((r) => r.y)) - t.y) > 0.15;
+      const posts = Math.max(2, Math.round((v1 - v0) / 1.8));
+      parts.push({
+        near: near + 0.03,
+        el: (
+          <g key={t.id}>
+            {projects &&
+              (horizontal ? [v0 + 0.12, v1 - 0.12] : [south ? v1 - 0.12 : v0 + 0.12]).map((c, k) => (
+                <g key={k}>{rect('c', c - 0.06, c + 0.06, 0, deck, { fill: trim, stroke: line, strokeWidth: 0.6 })}</g>
+              ))}
+            {t.hasJacuzzi &&
+              (horizontal
+                ? rect('j', t.x + 0.45, t.x + 0.45 + Math.min(2.15, t.depth - 0.8), deck + 0.18, deck + 1.0, { fill: '#A9825A' })
+                : rect('j', (v0 + v1) / 2 - 1.05, (v0 + v1) / 2 + 1.05, deck + 0.18, deck + 1.0, { fill: '#A9825A' }))}
+            {rect('d', v0, v1, deck - 0.1, deck + 0.18, { fill: trim, stroke: line, strokeWidth: 0.8 })}
+            {rect('g', v0, v1, deck + 0.18, deck + 1.2, { fill: '#D4E6F0', fillOpacity: 0.45 })}
+            {Array.from({ length: posts + 1 }, (_, k) => {
+              const p = v0 + 0.03 + ((v1 - v0 - 0.06) * k) / posts;
+              return rect(`p${k}`, p - 0.03, p + 0.03, deck + 0.18, deck + 1.2, { fill: trim });
+            })}
+            {rect('h', v0, v1, deck + 1.18, deck + 1.25, { fill: trim })}
+          </g>
+        ),
+      });
+    } else {
+      const beam = 0.26 + project.ceilingHeight - 0.1;
+      const cols = Math.max(2, Math.round((v1 - v0) / 5.4) + 1);
+      parts.push({
+        near: near + 0.03,
+        el: (
+          <g key={t.id}>
+            {rect('d', v0, v1, 0, 0.26, wood)}
+            {t.hasPergola && (
+              <>
+                {Array.from({ length: cols }, (_, k) => {
+                  const p = v0 + 0.15 + ((v1 - v0 - 0.3) * k) / (cols - 1);
+                  // End view: only the outer row of posts, the other end rests on the house
+                  if (!horizontal && k !== (isTerraceSouth(project, t) ? cols - 1 : 0)) return null;
+                  return rect(`p${k}`, p - 0.08, p + 0.08, 0.26, beam, { fill: trim, stroke: line, strokeWidth: 0.6 });
+                })}
+                {rect('b', v0, v1, beam - 0.1, beam + 0.19, horizontal ? { fill: trim, stroke: line, strokeWidth: 0.6 } : wood)}
+              </>
+            )}
+          </g>
+        ),
+      });
+    }
+  }
+
+  // --- Entrance canopy ---------------------------------------------------
+  if (entry && door && (door.side === 'south' || door.side === 'north')) {
+    const out = door.side === 'south' ? 1 : -1;
+    const wall = door.side === 'south' ? entry.y + entry.depth : entry.y;
+    const c = entry.x + door.offset + door.width / 2;
+    const [v0, v1] = horizontal ? [c - 1.7, c + 1.7] : [Math.min(wall, wall + out * 1.85), Math.max(wall, wall + out * 1.85)];
+    const visible = !horizontal || side === door.side;
+    if (visible) {
+      const top = PLINTH_H + 2.48;
+      const posts = horizontal ? [v0 + 0.12, v1 - 0.12] : [out > 0 ? v1 - 0.12 : v0 + 0.12];
+      parts.push({
+        near: horizontal ? nearness(wall + out * 1.85) : nearness(side === 'east' ? c + 1.7 : c - 1.7),
+        el: (
+          <g key="entry">
+            {rect('s', v0, v1, 0, PLINTH_H - 0.06, { fill: '#C9AE88', stroke: '#7D6645', strokeWidth: 0.8 })}
+            {posts.map((p, k) => (
+              <g key={k}>{rect('p', p - 0.055, p + 0.055, PLINTH_H - 0.06, top, { fill: trim, stroke: line, strokeWidth: 0.6 })}</g>
+            ))}
+            {rect('c', v0 - 0.12, v1 + 0.12, top, top + 0.18, { fill: trim, stroke: line, strokeWidth: 0.8 })}
+          </g>
+        ),
+      });
+    }
+  }
+
+  parts.sort((a, b) => a.near - b.near);
+  const h0 = horizontal ? house.minX : house.minY;
+  const h1 = horizontal ? house.maxX : house.maxY;
+  return {
+    parts,
+    facade,
+    totalW: (max - min) * S,
+    houseLeft: Math.min(at(h0), at(h1)),
+    houseRight: Math.max(at(h0), at(h1)),
+    span: h1 - h0,
+    eaveY,
+    ridgeY: roof.ridgeY,
+  };
+}
+
+export function ElevationView({ project }: ElevationViewProps) {
+  const drawings = useMemo(
+    () => DIRECTIONS.map((d) => ({ ...d, ...buildFacade(project, d.side) })),
+    [project]
+  );
+  const { eaveY, ridgeY, facade } = drawings[0];
+  const pad = 1.3 * S;
+  // Same frame for all four facades keeps them in the same scale
+  const frameW = Math.max(...drawings.map((d) => d.totalW)) + pad * 2 + 0.8 * S;
+  const top = (ridgeY + 1.5) * S;
+  const bottom = 1.45 * S;
+
+  const subtitle = (side: WallSide) => {
+    const extras: string[] = [];
+    if (project.rooms.some((r) => r.floor === 1 && r.openings.some((o) => o.type === 'front-door' && o.side === side))) {
+      extras.push('Entrésida');
+    }
+    if (
+      project.rooms.some((r) => r.floor === 1 && r.openings.some((o) => o.type === 'sliding-door' && o.side === side))
+    ) {
+      extras.push('Mot altanen');
+    }
+    return [...extras, LIGHT[side]].join(' · ');
+  };
 
   return (
-    <div className="h-full overflow-auto p-6 bg-[#F4F5F7]">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#17191D]">
-              Fasadritningar
-            </h2>
-            <p className="text-sm text-[#555B66] mt-1">
-              {project.name} · {facade.label} · {ROOF_TYPE_LABELS[project.roofType]} ({project.roofPitchDeg}°) · Nockhöjd {ridgeH.toFixed(2).replace('.', ',')} m
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs text-[#555B66] font-mono-tabular">
-            <span>Sockel +0,00</span>
-            <span>·</span>
-            <span>Takfot +{eaveY.toFixed(2).replace('.', ',')}</span>
-            <span>·</span>
-            <span>Nock +{ridgeH.toFixed(2).replace('.', ',')}</span>
-          </div>
+    <div className="h-full overflow-auto p-4 sm:p-6 bg-[#F4F5F7]">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div>
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#17191D]">
+            Fasadritningar
+          </h2>
+          <p className="text-sm text-[#555B66] mt-1">
+            {project.name} · {facade.label} · {ROOF_TYPE_LABELS[project.roofType]}
+            {project.roofType !== 'flat' && ` ${project.roofPitchDeg}°`} · Takfot {sv(eaveY)} m · Nock{' '}
+            {sv(ridgeY)} m över mark
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {DIRECTIONS.map(({ side, title, subtitle }) => {
-            const isFrontBack = side === 'south' || side === 'north';
-            const span = isFrontBack ? f1Bounds.width : f1Bounds.depth;
-            const scale = Math.min(34, 420 / Math.max(span + 2.4, 10));
-            const svgW = (span + 3.4) * scale;
-            const svgH = (ridgeH + 2.2) * scale;
-            const groundY = svgH - 0.9 * scale;
-            const baseX = 1.7 * scale;
-            const houseW = span * scale;
-            const overhang = project.roofType === 'flat' ? 0.15 * scale : 0.45 * scale;
-            const roofPeakPx = (ridgeH - eaveY) * scale;
-
-            // Gather openings facing this side across floors
-            const drawOpenings = (rooms: HouseProject['rooms'], floorIdx: 1 | 2) => {
-              const floorBaseY =
-                groundY -
-                (plinthH + (floorIdx === 2 ? project.ceilingHeight + 0.3 : 0)) * scale;
-
-              return rooms.flatMap((room) => {
-                if (!isExteriorSide(room, side, rooms)) return [];
-                return room.openings
-                  .filter((op) => op.side === side)
-                  .map((op) => {
-                    let posAlong = 0;
-                    if (side === 'south') {
-                      posAlong = room.x - f1Bounds.minX + op.offset;
-                    } else if (side === 'north') {
-                      posAlong = f1Bounds.maxX - (room.x + op.offset + op.width);
-                    } else if (side === 'east') {
-                      posAlong = room.y - f1Bounds.minY + op.offset;
-                    } else {
-                      posAlong = f1Bounds.maxY - (room.y + op.offset + op.width);
-                    }
-                    const ox = baseX + posAlong * scale;
-                    const ow = op.width * scale;
-                    const isDoor = op.type === 'door' || op.type === 'front-door';
-                    const isSliding = op.type === 'sliding-door';
-                    const oh = (isDoor || isSliding ? 2.1 : 1.35) * scale;
-                    const oy =
-                      isDoor || isSliding
-                        ? floorBaseY - oh
-                        : floorBaseY - 2.15 * scale;
-
-                    return (
-                      <g key={op.id}>
-                        <rect
-                          x={ox}
-                          y={oy}
-                          width={ow}
-                          height={oh}
-                          fill={isDoor ? '#4B5058' : '#C9DCEB'}
-                          stroke={project.trimColor}
-                          strokeWidth={1.6}
-                        />
-                        {!isDoor && (
-                          <>
-                            <line
-                              x1={ox + ow / 2}
-                              y1={oy}
-                              x2={ox + ow / 2}
-                              y2={oy + oh}
-                              stroke={project.trimColor}
-                              strokeWidth={1}
-                            />
-                            <line
-                              x1={ox}
-                              y1={oy + oh * 0.25}
-                              x2={ox + ow * 0.35}
-                              y2={oy}
-                              stroke="#FFFFFF"
-                              strokeOpacity={0.65}
-                              strokeWidth={1}
-                            />
-                          </>
-                        )}
-                      </g>
-                    );
-                  });
-              });
-            };
-
-            // Roof polygon
-            let roofPoints = '';
-            if (project.roofType === 'flat') {
-              roofPoints = `${baseX - overhang},${groundY - eaveY * scale - 0.35 * scale} ${baseX + houseW + overhang},${groundY - eaveY * scale - 0.35 * scale} ${baseX + houseW + overhang},${groundY - eaveY * scale} ${baseX - overhang},${groundY - eaveY * scale}`;
-            } else if (project.roofType === 'shed') {
-              const highLeft = side === 'south' || side === 'east';
-              const lY = groundY - (highLeft ? ridgeH : eaveY) * scale;
-              const rY = groundY - (highLeft ? eaveY : ridgeH) * scale;
-              roofPoints = `${baseX - overhang},${lY} ${baseX + houseW + overhang},${rY} ${baseX + houseW + overhang},${rY + 0.22 * scale} ${baseX - overhang},${lY + 0.22 * scale}`;
-            } else if (project.roofType === 'hip') {
-              const inset = Math.min(houseW * 0.22, roofPeakPx * 1.1);
-              roofPoints = `${baseX - overhang},${groundY - eaveY * scale} ${baseX + inset},${groundY - ridgeH * scale} ${baseX + houseW - inset},${groundY - ridgeH * scale} ${baseX + houseW + overhang},${groundY - eaveY * scale}`;
-            } else {
-              // Gable
-              if (isFrontBack) {
-                roofPoints = `${baseX - overhang},${groundY - eaveY * scale} ${baseX - overhang},${groundY - ridgeH * scale} ${baseX + houseW + overhang},${groundY - ridgeH * scale} ${baseX + houseW + overhang},${groundY - eaveY * scale}`;
-              } else {
-                roofPoints = `${baseX - overhang},${groundY - eaveY * scale} ${baseX + houseW / 2},${groundY - ridgeH * scale} ${baseX + houseW + overhang},${groundY - eaveY * scale}`;
-              }
-            }
-
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          {drawings.map(({ side, title, parts, totalW, houseLeft, houseRight, span }) => {
+            const x0 = -(frameW - totalW) / 2;
+            const dimY = 0.75 * S;
+            const markX = Math.min(houseRight + 1.5 * S, x0 + frameW - 0.3 * S);
             return (
-              <div
-                key={side}
-                className="bg-white border border-[#DADDE2] rounded-lg overflow-hidden"
-              >
-                <div className="px-4 py-3 border-b border-[#EBEDF0] flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#17191D]">{title}</h3>
-                    <p className="text-xs text-[#555B66]">{subtitle}</p>
-                  </div>
-                  <span className="text-xs font-mono-tabular text-[#555B66]">
-                    Bredd {span.toFixed(1).replace('.', ',')} m
-                  </span>
+              <div key={side} className="bg-white border border-[#DADDE2] rounded-lg overflow-hidden break-inside-avoid">
+                <div className="px-4 py-3 border-b border-[#EBEDF0]">
+                  <h3 className="text-sm font-semibold text-[#17191D]">{title}</h3>
+                  <p className="text-xs text-[#555B66]">{subtitle(side)}</p>
                 </div>
+                <svg
+                  viewBox={`${x0} ${-top} ${frameW} ${top + bottom}`}
+                  className="w-full h-auto block"
+                  role="img"
+                  aria-label={`${title} för ${project.name}`}
+                >
+                  <defs>
+                    <pattern id={`cladding-${side}`} width={0.14 * S} height={S} patternUnits="userSpaceOnUse">
+                      <rect width={0.14 * S} height={S} fill={facade.hex} />
+                      {project.facadeMaterial !== 'plaster' && (
+                        <line x1="0" y1="0" x2="0" y2={S} stroke={facade.secondaryHex} strokeWidth="1.3" />
+                      )}
+                    </pattern>
+                  </defs>
+                  <rect x={x0} y={-top} width={frameW} height={top} fill="#EFF3F7" />
+                  <rect x={x0} y={0} width={frameW} height={bottom} fill="#E4E9E1" />
+                  {parts.map((p) => p.el)}
+                  <line x1={x0} y1={0} x2={x0 + frameW} y2={0} stroke="#17191D" strokeWidth={1.6} />
 
-                <div className="p-4 bg-[#FBFCFD] flex items-center justify-center">
-                  <svg
-                    viewBox={`0 0 ${svgW} ${svgH}`}
-                    className="w-full h-auto max-h-[260px]"
-                  >
-                    <defs>
-                      <pattern
-                        id={`cladding-${side}`}
-                        width={6}
-                        height={10}
-                        patternUnits="userSpaceOnUse"
-                      >
-                        <rect width="6" height="10" fill={facade.hex} />
-                        {project.facadeMaterial !== 'plaster' && (
-                          <line
-                            x1="0"
-                            y1="0"
-                            x2="0"
-                            y2="10"
-                            stroke={facade.secondaryHex}
-                            strokeWidth="1"
-                          />
-                        )}
-                      </pattern>
-                    </defs>
-
-                    {/* Subtle sky gradient backdrop */}
-                    <rect x={0} y={0} width={svgW} height={groundY} fill="#F4F6F9" />
-                    {/* Ground hatch */}
-                    <rect x={0} y={groundY} width={svgW} height={svgH - groundY} fill="#E7EAE6" />
-                    <line x1={0} y1={groundY} x2={svgW} y2={groundY} stroke="#17191D" strokeWidth={1.6} />
-
-                    {/* Foundation plinth */}
-                    <rect
-                      x={baseX}
-                      y={groundY - plinthH * scale}
-                      width={houseW}
-                      height={plinthH * scale}
-                      fill="#B4B8BE"
-                      stroke="#4D525B"
-                      strokeWidth={0.9}
-                    />
-
-                    {/* Main wall body */}
-                    <rect
-                      x={baseX}
-                      y={groundY - eaveY * scale}
-                      width={houseW}
-                      height={wallH * scale}
-                      fill={`url(#cladding-${side})`}
-                      stroke={project.trimColor}
-                      strokeWidth={1.1}
-                    />
-
-                    {/* Gable triangle wall fill on side elevations */}
-                    {project.roofType === 'gable' && !isFrontBack && (
-                      <polygon
-                        points={`${baseX},${groundY - eaveY * scale} ${baseX + houseW / 2},${groundY - ridgeH * scale + 0.1 * scale} ${baseX + houseW},${groundY - eaveY * scale}`}
-                        fill={`url(#cladding-${side})`}
-                        stroke={project.trimColor}
-                        strokeWidth={1}
-                      />
-                    )}
-
-                    {/* Shed high wall fill */}
-                    {project.roofType === 'shed' && (
-                      <polygon
-                        points={
-                          side === 'south' || side === 'east'
-                            ? `${baseX},${groundY - ridgeH * scale} ${baseX + houseW},${groundY - eaveY * scale} ${baseX},${groundY - eaveY * scale}`
-                            : `${baseX},${groundY - eaveY * scale} ${baseX + houseW},${groundY - ridgeH * scale} ${baseX + houseW},${groundY - eaveY * scale}`
-                        }
-                        fill={`url(#cladding-${side})`}
-                      />
-                    )}
-
-                    {/* Floor divider line if 2 stories */}
-                    {twoStory && (
-                      <line
-                        x1={baseX}
-                        y1={groundY - (plinthH + project.ceilingHeight + 0.15) * scale}
-                        x2={baseX + houseW}
-                        y2={groundY - (plinthH + project.ceilingHeight + 0.15) * scale}
-                        stroke={project.trimColor}
-                        strokeWidth={0.8}
-                        strokeOpacity={0.35}
-                      />
-                    )}
-
-                    {/* Windows & Doors */}
-                    {drawOpenings(f1Rooms, 1)}
-                    {twoStory && drawOpenings(f2Rooms, 2)}
-
-                    {/* Roof */}
-                    <polygon
-                      points={roofPoints}
-                      fill={project.roofColor}
-                      stroke="#17191D"
-                      strokeWidth={1.1}
-                    />
-
-                    {/* Datum height marker */}
-                    <g fontFamily="JetBrains Mono, monospace" fontSize={8.5} fill="#555B66">
-                      <line
-                        x1={baseX + houseW + overhang + 6}
-                        y1={groundY - ridgeH * scale}
-                        x2={baseX + houseW + overhang + 16}
-                        y2={groundY - ridgeH * scale}
-                        stroke="#8A919C"
-                        strokeWidth={0.8}
-                      />
-                      <text
-                        x={baseX + houseW + overhang + 19}
-                        y={groundY - ridgeH * scale + 3}
-                      >
-                        +{ridgeH.toFixed(1).replace('.', ',')}
-                      </text>
-                      <line
-                        x1={baseX + houseW + overhang + 6}
-                        y1={groundY - eaveY * scale}
-                        x2={baseX + houseW + overhang + 16}
-                        y2={groundY - eaveY * scale}
-                        stroke="#8A919C"
-                        strokeWidth={0.8}
-                      />
-                      <text
-                        x={baseX + houseW + overhang + 19}
-                        y={groundY - eaveY * scale + 3}
-                      >
-                        +{eaveY.toFixed(1).replace('.', ',')}
-                      </text>
-                    </g>
-                  </svg>
-                </div>
+                  <g stroke="#5E6672" strokeWidth={0.9} fontFamily="JetBrains Mono, monospace" fontSize={13}>
+                    <line x1={houseLeft} y1={dimY} x2={houseRight} y2={dimY} />
+                    <line x1={houseLeft} y1={dimY - 6} x2={houseLeft} y2={dimY + 6} />
+                    <line x1={houseRight} y1={dimY - 6} x2={houseRight} y2={dimY + 6} />
+                    <text x={(houseLeft + houseRight) / 2} y={dimY + 17} textAnchor="middle" fill="#3A404A" stroke="none">
+                      {sv(span)} m
+                    </text>
+                    {[
+                      [ridgeY, 'Nock'],
+                      [eaveY, 'Takfot'],
+                    ].slice(0, ridgeY - eaveY < 0.6 ? 1 : 2).map(([h, label]) => (
+                      <g key={label as string}>
+                        <line x1={markX - 14} y1={-(h as number) * S} x2={markX + 4} y2={-(h as number) * S} />
+                        <text x={markX + 4} y={-(h as number) * S - 5} textAnchor="end" fill="#3A404A" stroke="none" fontSize={11}>
+                          +{sv(h as number)}
+                        </text>
+                      </g>
+                    ))}
+                  </g>
+                </svg>
               </div>
             );
           })}

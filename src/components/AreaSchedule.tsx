@@ -44,7 +44,7 @@ export function AreaSchedule({
   );
 
   return (
-    <div className="h-full overflow-auto p-6 bg-[#F4F5F7]">
+    <div className="h-full overflow-auto p-4 sm:p-6 bg-[#F4F5F7]">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -141,7 +141,7 @@ export function AreaSchedule({
         {/* Room Schedule Table */}
         <div className="bg-white border border-[#DADDE2] rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[720px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#DADDE2] bg-[#F8F9FA] text-xs font-medium text-[#555B66]">
                   <th className="py-2.5 px-4">Rum</th>

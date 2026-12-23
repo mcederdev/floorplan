@@ -1,4 +1,12 @@
-import React, { useMemo, useRef, useState, useImperativeHandle, forwardRef } from 'react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   FlipHorizontal2,
   FlipVertical2,
@@ -17,7 +25,11 @@ import {
   calcRoomArea,
   getBounds,
   getFloorRooms,
+  DINING_CENTER_Y,
   getFireplaceShape,
+  getVoidGlazing,
+  hasDiningArea,
+  isTerraceSouth,
   getOpeningWorldSegment,
   getRoomFillColor,
   hasSecondFloor,
@@ -45,24 +57,34 @@ interface FloorPlan2DProps {
   canRedo: boolean;
 }
 
-type DragState =
-  | {
-      mode: 'move';
-      roomId: string;
-      startX: number;
-      startY: number;
-      origX: number;
-      origY: number;
-    }
-  | {
-      mode: 'resize';
-      roomId: string;
-      startX: number;
-      startY: number;
-      origW: number;
-      origD: number;
-    }
-  | null;
+type DragState = {
+  mode: 'move' | 'resize';
+  roomId: string;
+  startX: number;
+  startY: number;
+  orig: Pick<Room, 'x' | 'y' | 'width' | 'depth'>;
+  /** Set once the room has really changed, so a drag becomes one single undo step */
+  changed: boolean;
+} | null;
+
+/** Zoom level and centre offset (in drawing units) relative to the fitted plan */
+interface View {
+  zoom: number;
+  dx: number;
+  dy: number;
+}
+
+const FIT_VIEW: View = { zoom: 1, dx: 0, dy: 0 };
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 6;
+/** Pointer travel (px) below which a press counts as a tap */
+const TAP_SLOP = 6;
+
+interface LabelSpot {
+  x: number;
+  y: number;
+  showSize: boolean;
+}
 
 const SCALE = 44; // px per meter in SVG logical space
 
@@ -135,6 +157,23 @@ function renderFurniture(room: Room, sx: number, sy: number, sw: number, sd: num
         )}
       </g>
     );
+    if (hasDiningArea(room)) {
+      const tw = 2.2 * SCALE;
+      const td = 0.95 * SCALE;
+      const tx = sx + (sw - tw) / 2;
+      const ty = sy + DINING_CENTER_Y * SCALE - td / 2;
+      elements.push(
+        <g key="kitchen-dining" opacity="0.9">
+          {[1, 3, 5].map((k) => (
+            <React.Fragment key={k}>
+              <rect x={tx + (tw * k) / 6 - 9} y={ty - 15} width={18} height={18} rx={3} fill={fill} stroke={stroke} strokeWidth={0.9} />
+              <rect x={tx + (tw * k) / 6 - 9} y={ty + td - 3} width={18} height={18} rx={3} fill={fill} stroke={stroke} strokeWidth={0.9} />
+            </React.Fragment>
+          ))}
+          <rect x={tx} y={ty} width={tw} height={td} rx={3} fill="#FFFFFF" stroke={stroke} strokeWidth={1.1} />
+        </g>
+      );
+    }
   } else if (room.type === 'dining') {
     const tw = Math.min(sw * 0.56, 2.0 * SCALE);
     const td = Math.min(sd * 0.36, 1.0 * SCALE);
@@ -552,6 +591,11 @@ function renderOpeningSymbol(room: Room, op: Opening, isExterior: boolean) {
   );
 }
 
+function isCompactRoom(room: Room): boolean {
+  const nameTooWide = room.name.length * 6.6 > room.width * SCALE - 10;
+  return room.width < 2.2 || room.depth < 2.0 || nameTooWide;
+}
+
 export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
   function FloorPlan2D(
     {
@@ -575,8 +619,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
     const [showGrid, setShowGrid] = useState(true);
     const [showFurniture, setShowFurniture] = useState(true);
     const [showDimensions, setShowDimensions] = useState(true);
-    const [zoom, setZoom] = useState(1);
+    const [view, setView] = useState<View>(FIT_VIEW);
     const [drag, setDrag] = useState<DragState>(null);
+    const [labelSpots, setLabelSpots] = useState<Record<string, LabelSpot>>({});
 
     const floorRooms = useMemo(() => getFloorRooms(project, activeFloor), [project, activeFloor]);
     const twoStory = hasSecondFloor(project);
@@ -591,19 +636,29 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
       [floorRooms, activeTerraces]
     );
 
-    const pad = 2.6; // meters around plan
-    const viewX = (bounds.minX - pad) * SCALE;
-    const viewY = (bounds.minY - pad) * SCALE;
-    const viewW = (bounds.width + pad * 2) * SCALE;
-    const viewH = (bounds.depth + pad * 2) * SCALE;
+    const pad = 1.9; // meters around plan
+    // The frame stays put while a room is dragged; otherwise the drawing slides under the pointer
+    const frameRef = useRef(bounds);
+    if (!drag) frameRef.current = bounds;
+    const frame = frameRef.current;
+    const fitX = (frame.minX - pad) * SCALE;
+    const fitY = (frame.minY - pad) * SCALE;
+    const fitW = (frame.width + pad * 2) * SCALE;
+    const fitH = (frame.depth + pad * 2) * SCALE;
+    const viewW = fitW / view.zoom;
+    const viewH = fitH / view.zoom;
+    const viewX = fitX + (fitW - viewW) / 2 + view.dx;
+    const viewY = fitY + (fitH - viewH) / 2 + view.dy;
 
     useImperativeHandle(ref, () => ({
       getSvgMarkup: () => {
         if (!svgRef.current) return null;
         const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
         clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        clone.setAttribute('width', String(Math.round(viewW)));
-        clone.setAttribute('height', String(Math.round(viewH)));
+        clone.setAttribute('viewBox', `${fitX} ${fitY} ${fitW} ${fitH}`);
+        clone.removeAttribute('class');
+        clone.setAttribute('width', String(Math.round(fitW)));
+        clone.setAttribute('height', String(Math.round(fitH)));
         return new XMLSerializer().serializeToString(clone);
       },
     }));
@@ -619,79 +674,235 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
       return { x: loc.x / SCALE, y: loc.y / SCALE };
     }
 
-    function handlePointerDownRoom(e: React.PointerEvent, room: Room) {
+    /** Active pointers on the canvas, plus where the current pan/pinch started */
+    const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+    const gestureRef = useRef<{
+      view: View;
+      unitsPerPx: number;
+      mid: { x: number; y: number };
+      dist: number;
+      travelled: boolean;
+      tapRoomId: string | null;
+    } | null>(null);
+
+    function pointerSummary() {
+      const pts = [...pointersRef.current.values()].slice(0, 2);
+      const mid = {
+        x: pts.reduce((a, p) => a + p.x, 0) / pts.length,
+        y: pts.reduce((a, p) => a + p.y, 0) / pts.length,
+      };
+      const dist = pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+      return { mid, dist };
+    }
+
+    function beginGesture(tapRoomId: string | null, travelled: boolean) {
+      const ctm = svgRef.current?.getScreenCTM();
+      if (!ctm) return;
+      gestureRef.current = {
+        view,
+        unitsPerPx: 1 / ctm.a,
+        ...pointerSummary(),
+        travelled,
+        tapRoomId,
+      };
+    }
+
+    /** View that keeps the drawing point under `from` (screen px) under `to` at the new zoom */
+    function zoomedView(
+      base: View,
+      unitsPerPx: number,
+      zoom: number,
+      from: { x: number; y: number },
+      to: { x: number; y: number }
+    ): View {
+      const rect = svgRef.current!.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+      const nextUnits = (unitsPerPx * base.zoom) / next;
+      const limitX = fitW / 2;
+      const limitY = fitH / 2;
+      const dx = base.dx + (from.x - cx) * unitsPerPx - (to.x - cx) * nextUnits;
+      const dy = base.dy + (from.y - cy) * unitsPerPx - (to.y - cy) * nextUnits;
+      return {
+        zoom: next,
+        dx: Math.min(limitX, Math.max(-limitX, dx)),
+        dy: Math.min(limitY, Math.max(-limitY, dy)),
+      };
+    }
+
+    function stepZoom(factor: number) {
+      setView((v) => {
+        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
+        return { ...v, zoom };
+      });
+    }
+
+    function handlePointerDown(e: React.PointerEvent, roomId: string | null) {
       e.stopPropagation();
-      (e.target as Element).setPointerCapture?.(e.pointerId);
-      onSelectRoom(room.id);
+      if (e.button !== 0) return;
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // A second finger always means pinch zoom, never moving a room
+      if (pointersRef.current.size > 1) {
+        setDrag(null);
+        beginGesture(null, true);
+        return;
+      }
+      // Only an already selected room can be dragged, so panning never moves walls by accident
+      const room = project.rooms.find((r) => r.id === roomId);
+      if (room && room.id === selectedRoomId) startDrag(e, room, 'move');
+      else beginGesture(roomId, false);
+    }
+
+    function startDrag(e: React.PointerEvent, room: Room, mode: 'move' | 'resize') {
       const p = clientToMeters(e.clientX, e.clientY);
+      const { x, y, width, depth } = room;
       setDrag({
-        mode: 'move',
+        mode,
         roomId: room.id,
         startX: p.x,
         startY: p.y,
-        origX: room.x,
-        origY: room.y,
+        orig: { x, y, width, depth },
+        changed: false,
       });
     }
 
     function handlePointerDownResize(e: React.PointerEvent, room: Room) {
       e.stopPropagation();
-      (e.target as Element).setPointerCapture?.(e.pointerId);
-      const p = clientToMeters(e.clientX, e.clientY);
-      setDrag({
-        mode: 'resize',
-        roomId: room.id,
-        startX: p.x,
-        startY: p.y,
-        origW: room.width,
-        origD: room.depth,
-      });
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      startDrag(e, room, 'resize');
     }
 
     function handlePointerMove(e: React.PointerEvent) {
-      if (!drag) return;
-      const p = clientToMeters(e.clientX, e.clientY);
-      if (drag.mode === 'move') {
-        const dx = p.x - drag.startX;
-        const dy = p.y - drag.startY;
-        onUpdateRoom(
-          drag.roomId,
-          { x: snap(drag.origX + dx, 0.25), y: snap(drag.origY + dy, 0.25) },
-          false
+      if (!pointersRef.current.has(e.pointerId)) return;
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (drag) {
+        const p = clientToMeters(e.clientX, e.clientY);
+        // Snap the movement, not the position, so exact measurements survive a drag
+        const dx = snap(p.x - drag.startX, 0.1);
+        const dy = snap(p.y - drag.startY, 0.1);
+        const { orig } = drag;
+        const cm = (n: number) => Math.round(n * 100) / 100;
+        const patch =
+          drag.mode === 'move'
+            ? { x: cm(orig.x + dx), y: cm(orig.y + dy) }
+            : {
+                width: Math.max(1.2, cm(orig.width + dx)),
+                depth: Math.max(1.2, cm(orig.depth + dy)),
+              };
+        const room = project.rooms.find((r) => r.id === drag.roomId);
+        if (!room) return;
+        const same = (Object.keys(patch) as (keyof typeof patch)[]).every(
+          (k) => room[k] === patch[k]
         );
-      } else if (drag.mode === 'resize') {
-        const dx = p.x - drag.startX;
-        const dy = p.y - drag.startY;
-        onUpdateRoom(
-          drag.roomId,
-          {
-            width: Math.max(1.5, snap(drag.origW + dx, 0.25)),
-            depth: Math.max(1.5, snap(drag.origD + dy, 0.25)),
-          },
-          false
-        );
+        if (same) return;
+        onUpdateRoom(drag.roomId, patch, !drag.changed);
+        if (!drag.changed) setDrag({ ...drag, changed: true });
+        return;
       }
+
+      const g = gestureRef.current;
+      if (!g) return;
+      const { mid, dist } = pointerSummary();
+      if (!g.travelled && Math.hypot(mid.x - g.mid.x, mid.y - g.mid.y) < TAP_SLOP) return;
+      g.travelled = true;
+      const zoom = g.dist > 0 && dist > 0 ? g.view.zoom * (dist / g.dist) : g.view.zoom;
+      setView(zoomedView(g.view, g.unitsPerPx, zoom, g.mid, mid));
     }
 
-    function handlePointerUp() {
-      if (!drag) return;
-      const r = project.rooms.find((rm) => rm.id === drag.roomId);
-      if (r) {
-        onUpdateRoom(
-          r.id,
-          { x: r.x, y: r.y, width: r.width, depth: r.depth },
-          true
-        );
+    function handlePointerUp(e: React.PointerEvent) {
+      if (!pointersRef.current.delete(e.pointerId)) return;
+      const g = gestureRef.current;
+      if (pointersRef.current.size > 0) {
+        // One finger left after a pinch: keep panning from here
+        beginGesture(null, true);
+        return;
       }
+      if (g && !g.travelled && e.type === 'pointerup') onSelectRoom(g.tapRoomId);
+      gestureRef.current = null;
       setDrag(null);
     }
+
+    // Wheel and trackpad zoom around the cursor (needs a non-passive listener)
+    const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
+    wheelRef.current = (e) => {
+      e.preventDefault();
+      const ctm = svgRef.current?.getScreenCTM();
+      if (!ctm) return;
+      const at = { x: e.clientX, y: e.clientY };
+      const factor = Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.006);
+      setView(zoomedView(view, 1 / ctm.a, view.zoom * factor, at, at));
+    };
+    useEffect(() => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const onWheel = (e: WheelEvent) => wheelRef.current(e);
+      svg.addEventListener('wheel', onWheel, { passive: false });
+      return () => svg.removeEventListener('wheel', onWheel);
+    }, []);
+
+    // Place every room label where it covers as little furniture and door swing as possible
+    useLayoutEffect(() => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const obstacles = [
+        ...svg.querySelectorAll<SVGGraphicsElement>(
+          '[data-obstacle] :is(rect, circle, ellipse, path, polygon, text)'
+        ),
+      ]
+        .filter((el) => el.tagName === 'path' || !el.getAttribute('stroke-dasharray'))
+        .map((el) => el.getBBox());
+
+      const spots: Record<string, LabelSpot> = {};
+      for (const room of floorRooms) {
+        const compact = isCompactRoom(room);
+        const rx = room.x * SCALE;
+        const ry = room.y * SCALE;
+        const rw = room.width * SCALE;
+        const rh = room.depth * SCALE;
+        const near = obstacles.filter(
+          (o) => o.x < rx + rw && o.x + o.width > rx && o.y < ry + rh && o.y + o.height > ry
+        );
+        const w = Math.max(room.name.length * (compact ? 5.4 : 6.6), 46);
+        const midX = rx + rw / 2;
+        const midY = ry + rh / 2;
+
+        let best: (LabelSpot & { cost: number }) | null = null;
+        for (const showSize of compact ? [false] : [true, false]) {
+          const up = compact ? 11 : 16;
+          const down = showSize ? 25 : 13;
+          const freeX = Math.max(0, (rw - w) / 2 - 7);
+          const y0 = ry + up + 7;
+          const y1 = Math.max(y0, ry + rh - down - 7);
+          for (let x = midX - freeX; x <= midX + freeX + 0.1; x += Math.max(4, freeX / 12)) {
+            for (let y = y0; y <= y1 + 0.1; y += 5) {
+              let covered = 0;
+              for (const o of near) {
+                const ox = Math.min(o.x + o.width, x + w / 2 + 3) - Math.max(o.x, x - w / 2 - 3);
+                const oy = Math.min(o.y + o.height, y + down) - Math.max(o.y, y - up);
+                if (ox > 0 && oy > 0) covered += ox * oy;
+              }
+              const cost =
+                covered * 4 + Math.hypot(x - midX, y - midY) + (showSize || compact ? 0 : 60);
+              if (!best || cost < best.cost) best = { x, y, showSize, cost };
+            }
+          }
+        }
+        if (best) spots[room.id] = { x: best.x, y: best.y, showSize: best.showSize };
+      }
+      setLabelSpots(spots);
+    }, [project, floorRooms, showFurniture]);
 
     const houseBounds = useMemo(() => getBounds(floorRooms), [floorRooms]);
 
     return (
       <div className="flex flex-col h-full w-full bg-[#FBFCFD] relative select-none">
         {/* Quiet drafting toolbar */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-[#DADDE2]">
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 sm:py-2.5 bg-white border-b border-[#DADDE2]">
           <div className="flex items-center gap-2">
             {twoStory && (
               <div className="flex items-center p-0.5 bg-[#EBEDF0] rounded-md mr-2">
@@ -715,7 +926,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#17191D] bg-[#F4F5F7] hover:bg-[#E7E9ED] border border-[#DADDE2] rounded-md whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Lägg till rum
+              <span className="hidden sm:inline">Lägg till rum</span>
+              <span className="sm:hidden">Rum</span>
             </button>
             <button
               onClick={onMirrorHorizontal}
@@ -788,24 +1000,24 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
             <div className="h-4 w-px bg-[#DADDE2] mx-1 hidden sm:block" />
             <div className="flex items-center gap-1">
               <button
-                onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
+                onClick={() => stepZoom(1 / 1.25)}
                 title="Zooma ut"
                 className="p-1.5 text-[#555B66] hover:text-[#17191D] hover:bg-[#F4F5F7] rounded-md cursor-pointer"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
               <span className="text-[11px] font-mono-tabular text-[#555B66] w-9 text-center">
-                {Math.round(zoom * 100)}%
+                {Math.round(view.zoom * 100)}%
               </span>
               <button
-                onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
+                onClick={() => stepZoom(1.25)}
                 title="Zooma in"
                 className="p-1.5 text-[#555B66] hover:text-[#17191D] hover:bg-[#F4F5F7] rounded-md cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
               <button
-                onClick={() => setZoom(1)}
+                onClick={() => setView(FIT_VIEW)}
                 title="Återställ zoom"
                 className="p-1.5 text-[#555B66] hover:text-[#17191D] hover:bg-[#F4F5F7] rounded-md cursor-pointer"
               >
@@ -816,19 +1028,12 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
         </div>
 
         {/* SVG Blueprint Canvas */}
-        <div
-          className="flex-1 overflow-auto flex items-center justify-center p-4"
-          onClick={() => onSelectRoom(null)}
-        >
+        <div className="flex-1 min-h-0 overflow-hidden">
           <svg
             ref={svgRef}
             viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}
-            style={{
-              width: `${Math.round(zoom * 100)}%`,
-              maxWidth: zoom <= 1 ? '100%' : 'none',
-              maxHeight: zoom <= 1 ? '100%' : 'none',
-            }}
-            className="h-auto block touch-none"
+            className="w-full h-full block touch-none cursor-grab"
+            onPointerDown={(e) => handlePointerDown(e, null)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
@@ -888,10 +1093,10 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
             {/* Paper background */}
             <rect
-              x={viewX}
-              y={viewY}
-              width={viewW}
-              height={viewH}
+              x={fitX - fitW}
+              y={fitY - fitH}
+              width={fitW * 3}
+              height={fitH * 3}
               fill={showGrid ? 'url(#grid-major)' : '#FBFCFD'}
             />
 
@@ -997,7 +1202,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     );
                   })()}
                   <text
-                    x={(t.x + (t.hasJacuzzi ? t.width * 0.68 : t.width / 2)) * SCALE}
+                    x={(t.x + (t.hasJacuzzi ? t.width * 0.73 : t.width / 2)) * SCALE}
                     y={(t.y + t.depth / 2) * SCALE + 4}
                     textAnchor="middle"
                     fontSize={10.5}
@@ -1015,14 +1220,19 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         r.y < t.y + t.depth - 0.1 &&
                         r.y + r.depth > t.y + 0.1
                     );
-                    const minF1Y = f1Under.length > 0 ? Math.min(...f1Under.map((r) => r.y)) : t.y;
-                    const overhang = minF1Y - t.y;
+                    if (f1Under.length === 0) return null;
+                    const south = isTerraceSouth(project, t);
+                    const overhang = south
+                      ? t.y + t.depth - Math.max(...f1Under.map((r) => r.y + r.depth))
+                      : Math.min(...f1Under.map((r) => r.y)) - t.y;
                     if (overhang <= 0.15) return null;
+                    const postY = south ? (t.y + t.depth - 0.08) * SCALE - 7 : (t.y + 0.08) * SCALE;
+                    const textY = (south ? t.y + t.depth - overhang * 0.48 : t.y + overhang * 0.52) * SCALE + 3;
                     return (
                       <g pointerEvents="none">
                         <rect
                           x={(t.x + 0.08) * SCALE}
-                          y={(t.y + 0.08) * SCALE}
+                          y={postY}
                           width={7}
                           height={7}
                           fill="#2B2E33"
@@ -1030,15 +1240,15 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         />
                         <rect
                           x={(t.x + t.width - 0.08) * SCALE - 7}
-                          y={(t.y + 0.08) * SCALE}
+                          y={postY}
                           width={7}
                           height={7}
                           fill="#2B2E33"
                           rx={1}
                         />
                         <text
-                          x={(t.x + t.width / 2) * SCALE}
-                          y={(t.y + overhang * 0.52) * SCALE + 3}
+                          x={(t.x + t.width * (t.hasJacuzzi ? 0.73 : 0.5)) * SCALE}
+                          y={textY}
                           textAnchor="middle"
                           fontSize={8.5}
                           fontWeight={500}
@@ -1108,6 +1318,41 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       strokeWidth={0.9}
                       strokeDasharray="4 4"
                     />
+                    {/* Tall glazing with solid wall beside a corner stove, and the outer end walls */}
+                    {(() => {
+                      const { side, x0, x1 } = getVoidGlazing(project, v);
+                      const gy = side === 'north' ? vy : vy + vd;
+                      const wall = { stroke: '#1D2025', strokeWidth: 9, strokeLinecap: 'square' as const };
+                      const touches = (edge: number, own: (r: Room) => number) =>
+                        floorRooms.some(
+                          (r) => Math.abs(own(r) - edge) < 0.2 && r.y < v.y + v.depth && r.y + r.depth > v.y
+                        );
+                      return (
+                        <>
+                          {x0 > v.x + 0.05 && <line x1={vx} y1={gy} x2={x0 * SCALE} y2={gy} {...wall} />}
+                          {x1 < v.x + v.width - 0.05 && (
+                            <line x1={x1 * SCALE} y1={gy} x2={vx + vw} y2={gy} {...wall} />
+                          )}
+                          {[-3.5, 0, 3.5].map((o) => (
+                            <line
+                              key={o}
+                              x1={x0 * SCALE}
+                              y1={gy + o}
+                              x2={x1 * SCALE}
+                              y2={gy + o}
+                              stroke="#274C77"
+                              strokeWidth={o === 0 ? 1.8 : 1}
+                            />
+                          ))}
+                          {!touches(v.x + v.width, (r) => r.x) && (
+                            <line x1={vx + vw} y1={vy} x2={vx + vw} y2={vy + vd} {...wall} />
+                          )}
+                          {!touches(v.x, (r) => r.x + r.width) && (
+                            <line x1={vx} y1={vy} x2={vx} y2={vy + vd} {...wall} />
+                          )}
+                        </>
+                      );
+                    })()}
                     <rect
                       x={vx + vw / 2 - 118}
                       y={vy + vd / 2 - 12}
@@ -1149,8 +1394,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               return (
                 <g
                   key={room.id}
-                  onPointerDown={(e) => handlePointerDownRoom(e, room)}
-                  className="cursor-move"
+                  onPointerDown={(e) => handlePointerDown(e, room.id)}
+                  className={isSelected ? 'cursor-move' : 'cursor-pointer'}
                 >
                   <rect
                     x={sx}
@@ -1161,7 +1406,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     stroke={isSelected ? '#274C77' : 'none'}
                     strokeWidth={isSelected ? 2 : 0}
                   />
-                  {showFurniture && renderFurniture(room, sx, sy, sw, sd)}
+                  {showFurniture && <g data-obstacle>{renderFurniture(room, sx, sy, sw, sd)}</g>}
                   {isSelected && (
                     <rect
                       x={sx + 1}
@@ -1342,7 +1587,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               const labelY = (fp.y + fp.depth / 2) * SCALE + 3;
               const [, , doorA, doorB] = shape.body;
               return (
-                <g key={fp.id} pointerEvents="none">
+                <g key={fp.id} pointerEvents="none" data-obstacle>
                   {isOwnFloor && (
                     <>
                       <polygon points={toPoints(shape.hearth)} fill="#D9DDE2" stroke="#8A919C" strokeWidth={0.9} />
@@ -1395,7 +1640,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const showExtEast = activeFloor === 2 && Math.abs(st.x + st.width - f1B.maxX) < 0.15;
                 const showExtSouth = activeFloor === 2 && Math.abs(st.y + st.depth - f1B.maxY) < 0.15;
                 return (
-                  <g key={st.id} pointerEvents="none">
+                  <g key={st.id} pointerEvents="none" data-obstacle>
                     <g transform={isRot ? `rotate(180 ${cxS} ${cyS})` : undefined}>
                       {/* Background base */}
                       <rect x={sx} y={sy} width={sw} height={sd} fill="#F5EFE6" stroke="#5B5349" strokeWidth={1.1} />
@@ -1454,9 +1699,12 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       x={isRot ? sx + sw - flightW / 2 : sx + flightW / 2}
                       y={isRot ? sy + 16 : sy + sd - 14}
                       textAnchor="middle"
-                      fontSize={7.5}
+                      fontSize={8}
                       fontWeight={600}
                       fill="#1E3B5C"
+                      stroke="#F5EFE6"
+                      strokeWidth={5}
+                      style={{ paintOrder: 'stroke' }}
                       fontFamily="DM Sans, sans-serif"
                     >
                       {activeFloor === 1 ? 'Upp' : 'Ner'}
@@ -1478,7 +1726,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               const railX = st.glassRailingSide === 'west' ? sx : st.glassRailingSide === 'east' ? sx + sw : null;
 
               return (
-                <g key={st.id} pointerEvents="none">
+                <g key={st.id} pointerEvents="none" data-obstacle>
                   <rect
                     x={sx}
                     y={sy}
@@ -1548,7 +1796,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
             {/* Openings (windows & doors) */}
             {floorRooms.map((room) => (
-              <g key={`openings-${room.id}`} pointerEvents="none">
+              <g key={`openings-${room.id}`} pointerEvents="none" data-obstacle>
                 {room.openings.map((op) =>
                   renderOpeningSymbol(room, op, isExteriorSide(room, op.side, floorRooms))
                 )}
@@ -1557,15 +1805,23 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
             {/* Room labels + resize handle */}
             {floorRooms.map((room) => {
-              const cx = (room.x + room.width / 2) * SCALE;
-              const cy = (room.y + room.depth / 2) * SCALE;
+              const spot = labelSpots[room.id];
+              const cx = spot?.x ?? (room.x + room.width / 2) * SCALE;
+              const cy = spot?.y ?? (room.y + room.depth / 2) * SCALE;
               const isSelected = room.id === selectedRoomId;
               const area = calcRoomArea(room);
-              const compact = room.width < 2.2 || room.depth < 2.0;
+              const compact = isCompactRoom(room);
 
               return (
                 <g key={`label-${room.id}`}>
-                  <g pointerEvents="none">
+                  <g
+                    pointerEvents="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={3}
+                    strokeOpacity={0.85}
+                    strokeLinejoin="round"
+                    style={{ paintOrder: 'stroke' }}
+                  >
                     <text
                       x={cx}
                       y={cy - (compact ? 2 : 5)}
@@ -1587,7 +1843,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     >
                       {area.toFixed(1).replace('.', ',')} m²
                     </text>
-                    {!compact && (
+                    {!compact && (spot?.showSize ?? true) && (
                       <text
                         x={cx}
                         y={cy + 22}
@@ -1629,25 +1885,25 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 {/* Top total width */}
                 <line
                   x1={houseBounds.minX * SCALE}
-                  y1={(houseBounds.minY - 0.95) * SCALE}
+                  y1={(bounds.minY - 0.95) * SCALE}
                   x2={houseBounds.maxX * SCALE}
-                  y2={(houseBounds.minY - 0.95) * SCALE}
+                  y2={(bounds.minY - 0.95) * SCALE}
                 />
                 <line
                   x1={houseBounds.minX * SCALE}
-                  y1={(houseBounds.minY - 1.15) * SCALE}
+                  y1={(bounds.minY - 1.15) * SCALE}
                   x2={houseBounds.minX * SCALE}
-                  y2={(houseBounds.minY - 0.55) * SCALE}
+                  y2={(bounds.minY - 0.55) * SCALE}
                 />
                 <line
                   x1={houseBounds.maxX * SCALE}
-                  y1={(houseBounds.minY - 1.15) * SCALE}
+                  y1={(bounds.minY - 1.15) * SCALE}
                   x2={houseBounds.maxX * SCALE}
-                  y2={(houseBounds.minY - 0.55) * SCALE}
+                  y2={(bounds.minY - 0.55) * SCALE}
                 />
                 <text
                   x={((houseBounds.minX + houseBounds.maxX) / 2) * SCALE}
-                  y={(houseBounds.minY - 1.12) * SCALE}
+                  y={(bounds.minY - 1.12) * SCALE}
                   textAnchor="middle"
                   fontSize={11}
                   fontWeight={500}
@@ -1695,7 +1951,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
             {/* North Compass Rose */}
             <g
-              transform={`translate(${viewX + viewW - 44}, ${viewY + 46})`}
+              transform={`translate(${fitX + fitW - 34}, ${fitY + 46})`}
               pointerEvents="none"
             >
               <circle cx={0} cy={0} r={18} fill="#FFFFFF" stroke="#CFD4DC" strokeWidth={1} />
@@ -1716,7 +1972,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
 
             {/* Scale Bar */}
             <g
-              transform={`translate(${viewX + 26}, ${viewY + viewH - 30})`}
+              transform={`translate(${fitX + 26}, ${fitY + fitH - 22})`}
               pointerEvents="none"
             >
               <rect x={0} y={0} width={SCALE} height={5} fill="#17191D" />
@@ -1738,7 +1994,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
         {/* Quiet bottom hint */}
         <div className="no-print px-4 py-1.5 border-t border-[#DADDE2] bg-white flex items-center justify-between text-[11px] text-[#555B66]">
           <span>
-            {project.name} · Plan {activeFloor} · Klicka på ett rum för att redigera, dra för att flytta eller dra hörnet för att ändra storlek
+            {project.name} · Plan {activeFloor} · Tryck på ett rum för att välja det, dra det sedan för att flytta. Nyp eller scrolla för att zooma
           </span>
           <span className="font-mono-tabular hidden sm:inline">Skala 1:100</span>
         </div>

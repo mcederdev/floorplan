@@ -1,0 +1,163 @@
+import type {
+  Fireplace,
+  FloorVoid,
+  HouseProject,
+  Opening,
+  Room,
+  RoomType,
+  Staircase,
+  Terrace,
+  WallSide,
+} from '../types/architecture';
+
+/** Turns the AI architect's raw JSON into a valid project without losing the current house */
+
+type Raw = Record<string, unknown>;
+
+const ROOM_TYPES: RoomType[] = [
+  'living', 'kitchen', 'dining', 'bedroom', 'master', 'bathroom', 'wc',
+  'hallway', 'laundry', 'office', 'storage', 'sauna', 'garage',
+];
+const SIDES: WallSide[] = ['north', 'south', 'east', 'west'];
+const CORNERS: Fireplace['corner'][] = ['north-east', 'north-west', 'south-east', 'south-west'];
+
+const isRaw = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+const list = (v: unknown, max: number): Raw[] => (Array.isArray(v) ? v.filter(isRaw).slice(0, max) : []);
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(v as T) ? (v as T) : fallback;
+const text = (v: unknown, fallback: string) =>
+  typeof v === 'string' && v.trim() ? v.trim().slice(0, 400) : fallback;
+
+/** Clamped number in whole centimeters: rounding any harder opens gaps between rooms */
+const meters = (v: unknown, fallback: number, min: number, max: number) => {
+  const n = v === null || v === undefined || v === '' ? NaN : Number(v);
+  const value = Number.isFinite(n) ? n : fallback;
+  return Math.round(Math.max(min, Math.min(max, value)) * 100) / 100;
+};
+const box = (raw: Raw, minSize: number, maxSize: number) => ({
+  x: meters(raw.x, 0, -20, 40),
+  y: meters(raw.y, 0, -20, 40),
+  width: meters(raw.width, 4, minSize, maxSize),
+  depth: meters(raw.depth, 4, minSize, maxSize),
+});
+const sides = (v: unknown): WallSide[] | undefined =>
+  Array.isArray(v) ? SIDES.filter((s) => v.includes(s)) : undefined;
+
+function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
+  const size = box(raw, 0.8, 20);
+  const openings = list(raw.openings, 8).map((o, oi): Opening => {
+    const side = oneOf(o.side, SIDES, 'south');
+    const wall = side === 'north' || side === 'south' ? size.width : size.depth;
+    const width = meters(o.width, 1.2, 0.5, Math.max(0.5, wall - 0.3));
+    return {
+      id: text(o.id, `op-${idx}-${oi}`),
+      side,
+      type: oneOf(o.type, ['window', 'door', 'sliding-door', 'front-door', 'arch'], 'window'),
+      offset: meters(o.offset, 0.4, 0.15, Math.max(0.15, wall - width - 0.1)),
+      width,
+    };
+  });
+  const room: Room = {
+    id: text(raw.id, `room-${idx}`),
+    name: text(raw.name, `Rum ${idx + 1}`),
+    type: oneOf(raw.type, ROOM_TYPES, 'living'),
+    floor: Number(raw.floor) === 2 ? 2 : 1,
+    ...size,
+    floorFinish: oneOf(raw.floorFinish, ['oak', 'tile', 'concrete', 'pine', 'stone'], 'oak'),
+    openings,
+  };
+  // Railings, open-plan edges and glass walls survive unless the architect changes them
+  for (const key of ['openSides', 'openPlanSides', 'glassWallSides'] as const) {
+    const value = sides(raw[key]) ?? previous?.[key];
+    if (value?.length) room[key] = value;
+  }
+  return room;
+}
+
+export function sanitizeArchitectProject(
+  raw: unknown,
+  current: HouseProject | undefined,
+  fallbackId: string
+): HouseProject | null {
+  if (!isRaw(raw)) return null;
+  const rawRooms = list(raw.rooms, 28);
+  if (rawRooms.length === 0) return null;
+
+  const previousRooms = new Map((current?.rooms ?? []).map((r) => [r.id, r]));
+  const rooms = rawRooms.map((r, i) => cleanRoom(r, i, previousRooms.get(String(r.id))));
+
+  // Same house as before, or a completely new design?
+  const kept = rooms.filter((r) => previousRooms.has(r.id)).length;
+  const base = current && kept >= Math.min(3, current.rooms.length) ? current : undefined;
+  const hasUpperFloor = rooms.some((r) => r.floor === 2);
+
+  /** Uses the architect's list when given, otherwise keeps what the current house has */
+  const merge = <T extends { id: string }>(
+    key: 'voids' | 'staircases' | 'fireplaces' | 'terraces',
+    max: number,
+    clean: (item: Raw, idx: number, prev: T | undefined) => T
+  ): T[] => {
+    const existing = ((base?.[key] ?? []) as unknown) as T[];
+    if (!Array.isArray(raw[key])) return existing;
+    return list(raw[key], max).map((item, i) => clean(item, i, existing.find((e) => e.id === item.id)));
+  };
+
+  const terraces = merge<Terrace>('terraces', 6, (t, i, prev) => ({
+    ...prev,
+    id: text(t.id, `terrace-${i}`),
+    label: text(t.label, prev?.label ?? 'Altan'),
+    floor: t.floor === undefined ? prev?.floor ?? 1 : Number(t.floor) === 2 ? 2 : 1,
+    ...box(t, 1, 24),
+    hasPergola: typeof t.hasPergola === 'boolean' ? t.hasPergola : Boolean(prev?.hasPergola),
+    hasJacuzzi: typeof t.hasJacuzzi === 'boolean' ? t.hasJacuzzi : Boolean(prev?.hasJacuzzi),
+  }));
+  const voids = merge<FloorVoid>('voids', 3, (v, i, prev) => ({
+    id: text(v.id, `void-${i}`),
+    label: text(v.label, prev?.label ?? 'Öppet ner'),
+    floor: 2,
+    ...box(v, 0.8, 20),
+    openToRidge: typeof v.openToRidge === 'boolean' ? v.openToRidge : prev?.openToRidge ?? true,
+  }));
+  const staircases = merge<Staircase>('staircases', 2, (s, i, prev) => ({
+    ...prev,
+    id: text(s.id, `stair-${i}`),
+    ...box(s, 0.8, 6),
+    shape: oneOf(s.shape, ['straight', 'u-turn'], prev?.shape ?? 'straight'),
+    startSide: oneOf(s.startSide, SIDES, prev?.startSide ?? 'south'),
+  }));
+  const fireplaces = merge<Fireplace>('fireplaces', 3, (f, i, prev) => ({
+    id: text(f.id, `kamin-${i}`),
+    label: text(f.label, prev?.label ?? 'Hörnkamin'),
+    floor: Number(f.floor ?? prev?.floor) === 2 ? 2 : 1,
+    ...box({ width: 0.9, depth: 0.9, ...f }, 0.6, 1.4),
+    corner: oneOf(f.corner, CORNERS, prev?.corner ?? 'north-east'),
+  }));
+
+  const roofType = oneOf(raw.roofType, ['gable', 'shed', 'flat', 'hip'], base?.roofType ?? 'gable');
+  const facadeMaterial = oneOf(
+    raw.facadeMaterial,
+    ['black-timber', 'falu-red', 'plaster', 'natural-wood'],
+    base?.facadeMaterial ?? 'black-timber'
+  );
+  const color = (v: unknown, fallback: string) =>
+    typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
+
+  return {
+    id: fallbackId,
+    name: text(raw.name, base?.name ?? 'Nytt husförslag'),
+    style: text(raw.style, base?.style ?? 'Modern skandinavisk villa'),
+    description: text(raw.description, base?.description ?? 'Arkitektritat förslag anpassat efter dina önskemål.'),
+    roofType,
+    roofPitchDeg: roofType === 'flat' ? 0 : meters(raw.roofPitchDeg, base?.roofPitchDeg || 22, 4, 42),
+    ceilingHeight: meters(raw.ceilingHeight, base?.ceilingHeight ?? 2.7, 2.4, 3.6),
+    facadeMaterial,
+    roofColor: color(raw.roofColor, base?.roofColor ?? '#2B2E33'),
+    trimColor: color(raw.trimColor, facadeMaterial === 'falu-red' ? '#F2EFE9' : '#22252A'),
+    rooms,
+    terraces: terraces.filter((t) => hasUpperFloor || t.floor !== 2),
+    voids: hasUpperFloor ? voids : [],
+    staircases: hasUpperFloor ? staircases : [],
+    fireplaces: fireplaces.filter((f) => hasUpperFloor || f.floor === 1),
+    updatedAt: new Date().toISOString(),
+  };
+}

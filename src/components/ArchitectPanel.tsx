@@ -13,6 +13,13 @@ interface ArchitectPanelProps {
   onResetChat: () => void;
 }
 
+/** Shows **fet text** from the architect as bold instead of literal asterisks */
+function renderBold(content: string): React.ReactNode[] {
+  return content
+    .split(/\*\*(.+?)\*\*/g)
+    .map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part));
+}
+
 export function ArchitectPanel({
   messages,
   suggestedPrompts,
@@ -92,7 +99,7 @@ export function ArchitectPanel({
                     </>
                   )}
                 </div>
-                <p className="whitespace-pre-wrap">{msg.content}</p>
+                <p className="whitespace-pre-wrap">{renderBold(msg.content)}</p>
               </div>
             )}
           </div>
@@ -152,7 +159,7 @@ export function ArchitectPanel({
             }}
             rows={2}
             placeholder="T.ex. Rita ett enplanshus på 135 m² med bastu och stor altan i söder…"
-            className="flex-1 resize-none text-[13px] text-[#17191D] placeholder:text-[#868E9B] focus:outline-none bg-transparent leading-snug"
+            className="flex-1 resize-none text-base sm:text-[13px] text-[#17191D] placeholder:text-[#868E9B] focus:outline-none bg-transparent leading-snug"
           />
           <button
             type="submit"

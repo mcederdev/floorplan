@@ -149,14 +149,6 @@ export function ExportModal({
                 <Upload className="w-3.5 h-3.5" />
                 Importera sparad JSON-ritning
               </button>
-              <a
-                href="/floorplan.zip"
-                download="floorplan.zip"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#274C77] hover:underline cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Ladda ner alla filer (floorplan.zip)
-              </a>
             </div>
           </div>
 

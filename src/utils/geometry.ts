@@ -1,10 +1,12 @@
 import type {
   BuildStandard,
   Fireplace,
+  FloorVoid,
   HouseProject,
   Opening,
   Room,
   RoomType,
+  Terrace,
   WallSide,
 } from '../types/architecture';
 
@@ -25,7 +27,7 @@ export function hasSecondFloor(project: HouseProject): boolean {
   return project.rooms.some((r) => r.floor === 2);
 }
 
-export function getBounds(rooms: Room[], includeTerraces?: HouseProject['terraces']): Bounds {
+export function getBounds(rooms: Room[], includeTerraces?: Pick<Terrace, 'x' | 'y' | 'width' | 'depth'>[]): Bounds {
   if (rooms.length === 0) {
     return { minX: 0, minY: 0, maxX: 12, maxY: 8, width: 12, depth: 8 };
   }
@@ -82,25 +84,11 @@ export function calcTotalArea(project: HouseProject): {
     if (r.floor === 2) floor2Area += a;
   }
   const terraceArea = project.terraces.reduce((acc, t) => acc + t.width * t.depth, 0);
-  const f1Rooms = getFloorRooms(project, 1);
-  const f1Bounds = getBounds(f1Rooms);
-  const floors = hasSecondFloor(project) ? 2 : 1;
-  const wallHeight = floors * project.ceilingHeight + (floors > 1 ? 0.3 : 0) + 0.35;
-  const span = Math.min(f1Bounds.width, f1Bounds.depth);
-  const pitchRad = (project.roofPitchDeg * Math.PI) / 180;
-  let roofRise = 0;
-  if (project.roofType === 'gable' || project.roofType === 'hip') {
-    roofRise = (span / 2) * Math.tan(pitchRad);
-  } else if (project.roofType === 'shed') {
-    roofRise = span * Math.tan(Math.min(pitchRad, (18 * Math.PI) / 180));
-  } else {
-    roofRise = 0.4;
-  }
   return {
     boa: Math.round(boa),
     bya: Math.round(floor1Area * 1.06), // approx exterior wall thickness allowance
     terraceArea: Math.round(terraceArea),
-    ridgeHeight: Number((wallHeight + roofRise).toFixed(2)),
+    ridgeHeight: Number(getRoofModel(project).ridgeY.toFixed(2)),
     floor1Area: Math.round(floor1Area),
     floor2Area: Math.round(floor2Area),
     roomCount: project.rooms.filter(
@@ -586,4 +574,199 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
     })),
     updatedAt: new Date().toISOString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Building shell shared by the 3D model, the facade drawings and the area figures
+// ---------------------------------------------------------------------------
+
+export const PLINTH_H = 0.38;
+export const FLOOR_SLAB_H = 0.26;
+export const WALL_THICK = 0.24;
+
+/** Height above ground where the outer walls end and the roof starts */
+export function getEaveHeight(project: HouseProject, twoStory = hasSecondFloor(project)): number {
+  return PLINTH_H + project.ceilingHeight * (twoStory ? 2 : 1) + (twoStory ? FLOOR_SLAB_H : 0);
+}
+
+/** Everything the roof must cover: top-floor rooms plus open-to-ridge voids and stairwells */
+export function getShellRooms(project: HouseProject): Room[] {
+  if (!hasSecondFloor(project)) return getFloorRooms(project, 1);
+  const extra = [
+    ...(project.voids ?? []).filter((v) => v.openToRidge).map((v) => ({ ...v, name: v.label })),
+    ...(project.staircases ?? []).map((st) => ({ ...st, id: `v-${st.id}`, name: 'Trapphus' })),
+  ].map(
+    ({ id, name, x, y, width, depth }): Room => ({
+      id,
+      name,
+      type: 'hallway',
+      floor: 2,
+      x,
+      y,
+      width,
+      depth,
+      floorFinish: 'oak',
+      openings: [],
+    })
+  );
+  return [...getFloorRooms(project, 2), ...extra];
+}
+
+export const OPPOSITE_SIDE: Record<WallSide, WallSide> = {
+  north: 'south',
+  south: 'north',
+  east: 'west',
+  west: 'east',
+};
+
+export interface WallRun {
+  /** Position of the wall line: y for north/south walls, x for east/west walls */
+  coord: number;
+  from: number;
+  to: number;
+}
+
+/** Exterior wall stretches of a footprint, i.e. room edges with no neighbour, merged end to end */
+export function getExteriorRuns(rooms: Room[], side: WallSide): WallRun[] {
+  const horizontal = side === 'north' || side === 'south';
+  const edge = (r: Room, s: WallSide) =>
+    s === 'north' ? r.y : s === 'south' ? r.y + r.depth : s === 'west' ? r.x : r.x + r.width;
+  const span = (r: Room): [number, number] =>
+    horizontal ? [r.x, r.x + r.width] : [r.y, r.y + r.depth];
+
+  const runs: WallRun[] = [];
+  for (const room of rooms) {
+    const coord = edge(room, side);
+    const [start, end] = span(room);
+    const covered = rooms
+      .filter((o) => o.id !== room.id && Math.abs(edge(o, OPPOSITE_SIDE[side]) - coord) < 0.08)
+      .map(span)
+      .sort((a, b) => a[0] - b[0]);
+    let cur = start;
+    for (const [s, e] of covered) {
+      if (s >= end) break;
+      if (s > cur + 0.05) runs.push({ coord, from: cur, to: Math.min(s, end) });
+      cur = Math.max(cur, e);
+    }
+    if (end > cur + 0.05) runs.push({ coord, from: cur, to: end });
+  }
+
+  // Compare wall lines in whole centimeters: 9.2 + 5.2 and 12 + 2.4 differ in the last decimal
+  const line = (r: WallRun) => Math.round(r.coord * 100);
+  runs.sort((a, b) => line(a) - line(b) || a.from - b.from);
+  const merged: WallRun[] = [];
+  for (const run of runs) {
+    const last = merged[merged.length - 1];
+    if (last && line(last) === line(run) && run.from <= last.to + 0.05) {
+      last.to = Math.max(last.to, run.to);
+    } else {
+      merged.push({ ...run });
+    }
+  }
+  return merged;
+}
+
+export interface RoofModel {
+  wings: RoofWing[];
+  /** Ridge height above the eave for each wing (gable, shed and hip roofs) */
+  rises: number[];
+  overhang: number;
+  eaveY: number;
+  /** Highest point of the roof surface above ground */
+  ridgeY: number;
+}
+
+export function getRoofModel(project: HouseProject, rooms = getShellRooms(project)): RoofModel {
+  const wings = getRoofWings(rooms);
+  const eaveY = getEaveHeight(project);
+  const overhang = project.roofType === 'flat' ? 0.25 : 0.52;
+  const pitch = (project.roofPitchDeg * Math.PI) / 180;
+  const spanOf = (w: RoofWing) => (w.ridgeAxis === 'x' ? w.depth : w.width) + overhang * 2;
+  const gableRise = (w: RoofWing) => Math.max(1.15, (spanOf(w) / 2) * Math.tan(pitch));
+
+  const rises = wings.map((w) => {
+    if (project.roofType === 'flat') return 0.36;
+    if (project.roofType === 'shed') {
+      return Math.max(0.65, spanOf(w) * Math.tan(Math.min(pitch, (14 * Math.PI) / 180))) + 0.26;
+    }
+    if (project.roofType === 'hip') {
+      return Math.max(
+        1.15,
+        (Math.min(w.width, w.depth) / 2 + overhang) * Math.tan(pitch)
+      );
+    }
+    // Side wings never rise above the main ridge
+    return Math.min(gableRise(wings[0]), gableRise(w));
+  });
+  const cap = project.roofType === 'gable' ? 0.1 : 0;
+  return { wings, rises, overhang, eaveY, ridgeY: eaveY + Math.max(0, ...rises) + cap };
+}
+
+/** Height of the roof surface above ground at a point in plan */
+export function getRoofHeightAt(
+  model: RoofModel,
+  roofType: HouseProject['roofType'],
+  x: number,
+  y: number
+): number {
+  if (roofType === 'flat') return model.ridgeY;
+  let h = 0;
+  model.wings.forEach((wing, i) => {
+    if (x < wing.minX || x > wing.maxX || y < wing.minY || y > wing.maxY) return;
+    const dx = x - (wing.minX + wing.maxX) / 2;
+    const dy = y - (wing.minY + wing.maxY) / 2;
+    const w = wing.width + model.overhang * 2;
+    const d = wing.depth + model.overhang * 2;
+    const alongX = wing.ridgeAxis === 'x';
+    const rise = model.rises[i];
+    if (roofType === 'shed') {
+      h = Math.max(h, (rise - 0.26) * (0.5 + (alongX ? -dy / d : dx / w)) + 0.26);
+    } else if (roofType === 'hip') {
+      h = Math.max(h, rise * (1 - Math.max(Math.abs(dx) / (w * 0.509), Math.abs(dy) / (d * 0.509))));
+    } else {
+      h = Math.max(h, rise * (1 - Math.abs(alongX ? dy / d : dx / w) * 2));
+    }
+  });
+  return model.eaveY + h;
+}
+
+/**
+ * Tall glazing on the outer long side of a void: which side it is on, its wall line `y` and
+ * its horizontal extent, which stops short of any corner stove.
+ */
+export function getVoidGlazing(
+  project: HouseProject,
+  v: FloorVoid
+): { side: 'north' | 'south'; y: number; x0: number; x1: number } {
+  const touches = (edge: (r: Room) => number, line: number) =>
+    getFloorRooms(project, 2).some(
+      (r) =>
+        Math.abs(edge(r) - line) < 0.2 && r.x < v.x + v.width - 0.1 && r.x + r.width > v.x + 0.1
+    );
+  const south = touches((r) => r.y + r.depth, v.y) && !touches((r) => r.y, v.y + v.depth);
+  const side = south ? 'south' : 'north';
+  const y = south ? v.y + v.depth : v.y;
+  let x0 = v.x;
+  let x1 = v.x + v.width;
+  for (const fp of project.fireplaces ?? []) {
+    const { flue } = getFireplaceShape(fp);
+    const inVoid = flue.x > v.x && flue.x < v.x + v.width && flue.y > v.y && flue.y < v.y + v.depth;
+    if (!inVoid || Math.abs(flue.y - y) > 1) continue;
+    if (fp.corner === `${side}-east`) x1 = Math.min(x1, fp.x - 0.18);
+    if (fp.corner === `${side}-west`) x0 = Math.max(x0, fp.x + fp.width + 0.18);
+  }
+  return { side, y, x0, x1 };
+}
+
+/** Kitchens deep enough for a dining table north of the island (`Kök & Matplats`) */
+export function hasDiningArea(room: Room): boolean {
+  return room.type === 'kitchen' && room.depth >= 6 && room.width >= 4;
+}
+/** Dining table centre, meters south of the kitchen's north wall */
+export const DINING_CENTER_Y = 2.0;
+
+/** True when a terrace lies on the south side of the house, so its outer edge is the south one */
+export function isTerraceSouth(project: HouseProject, t: Terrace): boolean {
+  const b = getBounds(project.rooms.filter((r) => r.floor === 1));
+  return t.y + t.depth / 2 > b.minY + b.depth / 2;
 }

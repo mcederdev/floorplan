@@ -1,11 +1,30 @@
-<div align="center">
+# Ritstudio
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Svensk webbapp för att rita och visualisera hus: planritning, 3D-modell, fasader, ytor och en AI-arkitekt som ritar om efter önskemål. Fokus ligger på **Villa Björkhagen**.
 
-  <h1>Built with AI Studio</h2>
+## Kom igång
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install --no-package-lock
+cp .env.example .env   # fyll i GEMINI_API_KEY för AI-arkitekten
+npm run dev            # http://localhost:3000
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+Allt utom AI-arkitekten fungerar utan nyckel. Nyckeln läses bara av `server.ts` och skickas aldrig till webbläsaren.
 
-</div>
+## Kommandon
+
+| Kommando | Gör |
+| --- | --- |
+| `npm run dev` | Startar servern i utvecklingsläge |
+| `npm run lint` | Typkontroll |
+| `npm run build` | Bygger klienten till `dist/` |
+
+## Var finns vad
+
+- `src/data/presets.ts`: husen, med Villa Björkhagen först
+- `src/utils/geometry.ts`: husets form (ytterväggar, tak, trappor, ytor), delas av alla vyer
+- `src/utils/architectProject.ts`: kontrollerar AI-arkitektens svar innan de når ritningen
+- `src/components/`: planritning, 3D, fasader, ytor och rumsredigering
+
+Konventioner och husets mått står i [CLAUDE_HANDOFF.md](CLAUDE_HANDOFF.md).
