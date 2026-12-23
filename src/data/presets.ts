@@ -1,5 +1,6 @@
 import type { HouseProject } from '../types/architecture';
 import { furnishBjorkhagen } from './bjorkhagenFurniture';
+import { BJORKHAGEN_GARDEN } from './bjorkhagenGarden';
 
 export const PRESET_PROJECTS: HouseProject[] = [
   furnishBjorkhagen({
@@ -7,14 +8,14 @@ export const PRESET_PROJECTS: HouseProject[] = [
     name: 'Villa Björkhagen',
     style: 'Liggande L-villa i 2 plan',
     description:
-      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, takfönster, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, pool och utekök, takfönster, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
     roofType: 'gable',
     roofPitchDeg: 22,
     ceilingHeight: 2.7,
     facadeMaterial: 'black-timber',
     roofColor: '#2B2E33',
     trimColor: '#1E2024',
-    updatedAt: '2026-12-23T21:00:00Z',
+    updatedAt: '2026-12-23T21:30:00Z',
     rooms: [
       // === PLAN 1 ===
       // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) om plan 2
@@ -422,6 +423,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         hasJacuzzi: true,
       },
     ],
+    garden: BJORKHAGEN_GARDEN,
   }),
   {
     id: 'funkis-solbacken',

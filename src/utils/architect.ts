@@ -20,7 +20,7 @@ REGLER FÖR PLANLÖSNING:
 5. Placera gärna sociala ytor och altaner mot söder eller väster om kunden inte vill något annat.
 6. En öppnings offset räknas från väggens västra ände (north/south) eller norra ände (east/west). offset + width ska rymmas i vägglängden (width för north/south, depth för east/west).
 7. Ändrar du ett befintligt hus: behåll id, mått och läge på allt som kunden inte bett om att ändra. Gör du ett rum större måste grannrummen flyttas eller krympas.
-8. Trappor (staircases), öppningar ner till plan 1 (voids), hörnkaminer (fireplaces) tv-väggar (mediaWalls), öppningsbara glasväggar (glassWalls) och takfönster (skylights) ska flyttas med om rummen runt dem flyttas. Inget fönster får hamna bakom en kamin eller en tv. En terrace på plan 2 får ligga på taket av en utskjutande bottenvåning och blir då balkong.
+8. Trappor (staircases), öppningar ner till plan 1 (voids), hörnkaminer (fireplaces) tv-väggar (mediaWalls), öppningsbara glasväggar (glassWalls) och takfönster (skylights) ska flyttas med om rummen runt dem flyttas, och trädgården (garden) ska anpassas om huset växer ut över den. Inget fönster får hamna bakom en kamin eller en tv. En terrace på plan 2 får ligga på taket av en utskjutande bottenvåning och blir då balkong.
 9. Ställer kunden bara en fråga, t.ex. om bygglov eller material, svarar du utan att ändra ritningen.
 10. Svara på naturlig, tydlig och kortfattad svenska.`;
 
@@ -51,6 +51,7 @@ fireplaces: [{ id, label, floor, x, y, width: 0.9, depth: 0.9, corner: "north-ea
 mediaWalls: [{ id, label, floor, x, y, length, facing: "north"|"south"|"east"|"west", screenInches, surround, seatDistance }], där x, y är mitten av väggytan som tv:n hänger på och facing är hållet skärmen är vänd mot.
 glassWalls: [{ id, label, x, y, width, facing: "north"|"south", pocket: "west"|"east", pocketWidth, panels }], glaspartier på plan 1 som skjuts in i en väggficka. x, y är glasets västra ände på väggens linje. Fickan ligger i förlängningen av glaset och måste vara bredare än width / panels + 0.1. Lägg inga andra öppningar på samma väggsträcka.
 skylights: [{ id, x, y, width: 0.94, depth: 1.3 }], takfönster sedda uppifrån. De ska ligga helt på ett takfall, inte över nocken.
+garden: { x, y, width, depth, areas: [{ id, kind: "deck"|"pool"|"gravel"|"bed", label?, x, y, width, depth, planting?: "grasses"|"lavender"|"flowers"|"shrubs" }], furniture? }, tomten runt huset. areas har samma koordinater som rummen och får inte ligga under huset. En pool i ett deck får däcket utskuret runt sig. furniture räknas från tomtens nordvästra hörn. Skicka alla areas om garden är med, annars behålls trädgården. Håll sikten fri från glasväggen till poolen, och se till att träd inte står i hus, pool eller däck.
 furniture: [{ kind, x, y, facing: "north"|"south"|"east"|"west", width?, depth?, color?: "#rrggbb" }], möbler och inredning i ett rum eller på en altan. x, y är möbelns mitt räknat från rummets nordvästra hörn, facing är hållet framsidan vetter mot (fotändan på en säng). Utelämna furniture om möbleringen inte ska ändras, annars skickar du rummets hela lista. Ställ inget framför dörrar. Skåp i kök (cabinet, sink, hob, dishwasher, wine-fridge) står under en worktop.
   kind: ${Object.entries(FURNISHINGS)
     .map(([kind, { label }]) => `${kind} (${label.toLowerCase()})`)

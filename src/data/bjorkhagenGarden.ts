@@ -1,0 +1,96 @@
+import type { Garden } from '../types/architecture';
+import { SIDE, type Entry } from './bjorkhagenFurniture';
+
+/** Garden of Villa Björkhagen, in the coordinates of the whole house (north is negative y) */
+
+const PLOT = { x: -7.5, y: -15, width: 34, depth: 38 };
+
+const ENTRIES: Entry[] = [
+  // Sun deck round the pool
+  ['lounger', 9.2, 2.0, 'n'],
+  ['side-table', 9.95, 1.8, 'n', 0.36],
+  ['lounger', 10.7, 2.0, 'n'],
+  ['parasol', 9.95, 2.1, 'n', 2.5],
+  ['lounger', 14.5, 2.0, 'n'],
+  ['side-table', 15.25, 1.8, 'n', 0.36],
+  ['lounger', 16.0, 2.0, 'n'],
+  ['parasol', 15.25, 2.1, 'n', 2.5],
+  ['pool-ladder', 17.05, -1.2, 'w'],
+  ['outdoor-shower', 6.75, 1.4, 'e'],
+  ['planter', 6.8, -0.6, 'e', 1.4, 0.5],
+  ['planter', 18.65, -0.6, 'w', 1.4, 0.5],
+  ['deck-step', 7.3, -4.72, 'n', 1.7],
+  ['deck-step', 18.1, -4.72, 'n', 1.7],
+  ['deck-step', 6.17, -2.6, 'w', 1.6],
+  // Fire pit on gravel, west of the pool
+  ['fire-pit', 1.6, -3.0, 's'],
+  ['outdoor-chair', 1.6, -4.75, 's'],
+  ['outdoor-chair', 1.6, -1.25, 'n'],
+  ['outdoor-chair', -0.15, -3.0, 'e'],
+  ['outdoor-chair', 3.35, -3.0, 'w'],
+  ['boulder', -0.7, -5.0, 's', 0.9],
+  ['boulder', -0.2, -5.35, 's', 0.55],
+  ['stepping-stones', 5.0, -2.6, 'e', 0.6, 1.6],
+  ['stepping-stones', 21.4, 7.9, 's', 0.6, 20.4],
+  ['stepping-stones', 13.65, 18.4, 'e', 0.6, 14.9],
+  // Trees
+  ['birch', -3.6, -8.6, 's', 3.8],
+  ['birch', -5.0, -6.0, 's', 3.2],
+  ['birch', -2.0, -11.4, 's', 3.4],
+  ['cherry', 4.6, -9.6, 's', 3.8],
+  ['fruit-tree', 22.8, -9.0, 's', 3.4],
+  ['fruit-tree', 24.2, -4.6, 's', 3.2],
+  ['fruit-tree', 20.6, -12.0, 's', 3.2],
+  ['maple', 20.1, 6.6, 's', 2.0],
+  ['maple', 5.2, 1.55, 's', 1.7],
+  ['pine', -5.4, 2.6, 's', 3.4],
+  ['pine', -5.2, 14.8, 's', 3.6],
+  ['birch', 24.3, 9.6, 's', 3.8],
+  ['birch', 23.6, 13.4, 's', 3.2],
+  ['cherry', 13.6, 20.2, 's', 3.4],
+  ['birch', -2.4, 19.4, 's', 3.6],
+  // Hedges round the plot, open towards the drive in the south
+  ['hedge', 9.5, -14.4, 's', 32.6],
+  ['hedge', -6.9, 3.6, 'e', 35.2],
+  ['hedge', 25.9, 3.6, 'w', 35.2],
+  ['hedge', -3.2, 22.0, 'n', 6.6],
+  ['hedge', 16.8, 22.0, 'n', 17.6],
+  // Light along the paths and between the plants
+  ['garden-light', 6.05, -3.9, 's'],
+  ['garden-light', 20.7, -3.4, 's'],
+  ['garden-light', 20.7, 1.2, 's'],
+  ['garden-light', 21.0, 9.4, 's'],
+  ['garden-light', 21.0, 14.2, 's'],
+  ['garden-light', 3.4, 17.4, 's'],
+  ['garden-light', 6.4, 19.2, 's'],
+  ['garden-light', 4.0, -5.2, 's'],
+  ['boulder', 19.8, -4.0, 's', 0.8],
+  ['boulder', 5.2, -0.2, 's', 0.7],
+];
+
+const cm = (n: number) => Number(n.toFixed(2));
+
+export const BJORKHAGEN_GARDEN: Garden = {
+  ...PLOT,
+  areas: [
+    { id: 'tr-soldack', kind: 'deck', label: 'Soldäck', x: 6.4, y: -4.5, width: 12.6, depth: 8 },
+    { id: 'tr-pool', kind: 'pool', label: 'Pool', x: 8.0, y: -3.0, width: 9.4, depth: 3.6 },
+    { id: 'tr-eldplats', kind: 'gravel', label: 'Eldplats', x: -1.0, y: -5.6, width: 5.2, depth: 5.2 },
+    { id: 'tr-rabatt-pool', kind: 'bed', planting: 'grasses', x: 8.5, y: -5.7, width: 8.4, depth: 1.15 },
+    { id: 'tr-rabatt-ost', kind: 'bed', planting: 'flowers', x: 19.1, y: -4.5, width: 1.4, depth: 12.1 },
+    { id: 'tr-rabatt-vast', kind: 'bed', planting: 'shrubs', x: 4.4, y: -1.4, width: 1.9, depth: 3.7 },
+    { id: 'tr-rabatt-ostfasad', kind: 'bed', planting: 'grasses', x: 19.2, y: 8.0, width: 0.9, depth: 8.0 },
+    { id: 'tr-rabatt-soder', kind: 'bed', planting: 'lavender', x: 6.8, y: 16.4, width: 12.2, depth: 1.0 },
+    { id: 'tr-rabatt-entre', kind: 'bed', planting: 'flowers', x: 0.2, y: 14.6, width: 2.9, depth: 1.0 },
+    { id: 'tr-rabatt-vastfasad', kind: 'bed', planting: 'shrubs', x: -1.15, y: 3.8, width: 1.0, depth: 10.4 },
+  ],
+  furniture: ENTRIES.map(([kind, x, y, facing, width, depth, color]) => ({
+    kind,
+    x: cm(x - PLOT.x),
+    y: cm(y - PLOT.y),
+    facing: SIDE[facing],
+    ...(width && { width }),
+    ...(depth && { depth }),
+    ...(color && { color }),
+  })),
+};

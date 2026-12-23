@@ -76,6 +76,8 @@ import {
 } from '../utils/furniture3d';
 import { getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
 import { buildFurnishings } from '../utils/furnishings3d';
+import { getDeckHeight } from '../utils/garden';
+import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 export interface HouseViewer3DHandle {
@@ -101,6 +103,8 @@ const SUN_CONFIG: Record<
     hemiGround: number;
     hemiIntensity: number;
     interiorGlow: number;
+    /** Strength of the light that comes from all around */
+    reflections: number;
   }
 > = {
   morning: {
@@ -114,6 +118,7 @@ const SUN_CONFIG: Record<
     hemiGround: 0x7c8574,
     hemiIntensity: 1.0,
     interiorGlow: 0.15,
+    reflections: 1,
   },
   noon: {
     label: 'Mittdag',
@@ -126,6 +131,7 @@ const SUN_CONFIG: Record<
     hemiGround: 0x808a78,
     hemiIntensity: 1.05,
     interiorGlow: 0.05,
+    reflections: 1,
   },
   golden: {
     label: 'Kvällssol',
@@ -138,6 +144,7 @@ const SUN_CONFIG: Record<
     hemiGround: 0x6f6e5c,
     hemiIntensity: 0.9,
     interiorGlow: 0.5,
+    reflections: 0.8,
   },
   dusk: {
     label: 'Skymning',
@@ -150,6 +157,7 @@ const SUN_CONFIG: Record<
     hemiGround: 0x2c3330,
     hemiIntensity: 0.65,
     interiorGlow: 1.4,
+    reflections: 0.35,
   },
 };
 
@@ -277,6 +285,8 @@ function buildPineTree(scale = 1, seed = 1): THREE.Group {
   return g;
 }
 
+const GROUND_RADIUS = 115;
+
 // Module-level scratch vectors to avoid GC in animation/render transitions
 const _camTargetPos = new THREE.Vector3();
 const _camTargetLook = new THREE.Vector3();
@@ -288,6 +298,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const controlsRef = useRef<OrbitControls | null>(null);
+    const groundRef = useRef<THREE.Mesh | null>(null);
     const houseGroupRef = useRef<THREE.Group | null>(null);
     const roofGroupRef = useRef<THREE.Group | null>(null);
     const floor2GroupRef = useRef<THREE.Group | null>(null);
@@ -386,7 +397,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       keyLight.shadow.mapSize.set(2048, 2048);
       keyLight.shadow.camera.near = 2;
       keyLight.shadow.camera.far = 90;
-      const d = 24;
+      const d = 30;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d;
@@ -406,11 +417,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         roughness: 0.94,
         metalness: 0.0,
       });
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(115, 64), groundMat);
+      const ground = new THREE.Mesh(buildGround(GROUND_RADIUS, []), groundMat);
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.02;
       ground.receiveShadow = true;
       scene.add(ground);
+      groundRef.current = ground;
 
       // Subtle architectural contact shadow plane under house area
       const houseGroup = new THREE.Group();
@@ -527,6 +539,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           }
 
           controls.update();
+          if (scene.fog instanceof THREE.Fog) {
+            // Haze belongs to the horizon; on a phone the camera stands far off and the house must stay clear
+            const distance = camera.position.distanceTo(controls.target);
+            scene.fog.near = Math.max(42, distance * 1.25);
+            scene.fog.far = scene.fog.near + 73;
+          }
+          clearView(houseGroup, camera.position, controls.target);
           renderer.render(scene, camera);
 
           const done = () => {
@@ -640,6 +659,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         map: deckTex,
         roughness: 0.85,
       });
+      // Boards of the same size on every ground-level deck, whatever shape it has
+      const outdoorDeckTex = createDeckTexture(maxAniso);
+      outdoorDeckTex.repeat.set(1 / 1.7, 1 / 1.7);
+      const outdoorDeckMat = new THREE.MeshStandardMaterial({ map: outdoorDeckTex, color: 0xc2a88c, roughness: 0.8 });
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0xaecae0,
         metalness: 0.08,
@@ -1731,22 +1754,40 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       }
       houseGroup.add(floor1Group);
 
+      // Garden, with holes in the lawn for the pools
+      if (groundRef.current) {
+        groundRef.current.geometry.dispose();
+        groundRef.current.geometry = buildGround(
+          GROUND_RADIUS,
+          storyFilter === 2 ? [] : (project.garden?.areas.filter((a) => a.kind === 'pool') ?? [])
+        );
+      }
+      if (project.garden && storyFilter !== 2) {
+        const garden = buildGarden(
+          project.garden,
+          getDeckHeight(project),
+          project.terraces.filter((t) => (t.floor ?? 1) === 1),
+          outdoorDeckMat
+        );
+        houseGroup.add(garden);
+        garden.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || o.material.name !== POOL_WATER) return;
+          o.material.emissiveIntensity = SUN_CONFIG[sunPreset].interiorGlow;
+          windowGlowMatsRef.current.push(o.material);
+        });
+      }
+
       // Terraces, Pergolas & Plan 2 Verandas with glass railings
       for (const t of project.terraces) {
         const isUpper = (t.floor ?? 1) === 2;
         if (isUpper && storyFilter === 1) continue;
         if (!isUpper && storyFilter === 2) continue;
-        const deckH = isUpper ? 0.18 : 0.26;
+        const deckH = isUpper ? 0.18 : getDeckHeight(project);
         const deckBaseY = isUpper ? plinthH + ceilingH + floorSlabH - 0.12 : 0;
-        const deck = new THREE.Mesh(
-          new THREE.BoxGeometry(t.width, deckH, t.depth),
-          deckMat
-        );
-        deck.position.set(
-          t.x + t.width / 2,
-          deckBaseY + deckH / 2,
-          t.y + t.depth / 2
-        );
+        const deck = isUpper
+          ? new THREE.Mesh(new THREE.BoxGeometry(t.width, deckH, t.depth), deckMat)
+          : buildDeck(t, deckH, [], outdoorDeckMat);
+        if (isUpper) deck.position.set(t.x + t.width / 2, deckBaseY + deckH / 2, t.y + t.depth / 2);
         deck.castShadow = true;
         deck.receiveShadow = true;
         houseGroup.add(deck);
@@ -3007,7 +3048,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         { dx: 11.5, dz: -allBounds.depth * 0.5 - 8.4, kind: 'pine', s: 1.25 },
         { dx: -allBounds.width * 0.5 - 4.0, dz: allBounds.depth * 0.5 + 5.2, kind: 'birch', s: 0.88 },
       ];
-      treeSpots.forEach((sp, i) => {
+      // A project with a garden of its own has its trees there
+      if (!project.garden) treeSpots.forEach((sp, i) => {
         const tree =
           sp.kind === 'birch'
             ? buildBirchTree(sp.s, i)
@@ -3043,6 +3085,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       hemi.color.setHex(cfg.hemiSky);
       hemi.groundColor.setHex(cfg.hemiGround);
       hemi.intensity = cfg.hemiIntensity;
+      scene.environmentIntensity = cfg.reflections;
       for (const m of windowGlowMatsRef.current) {
         m.emissiveIntensity = cfg.interiorGlow;
       }
@@ -3071,6 +3114,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     // Entrance and garden views swap sides when the house is turned around
     const front = entrySide === 'north' ? -1 : 1;
 
+    const pool = project.garden?.areas.find((a) => a.kind === 'pool');
+
     function goToCamera(preset: CameraPreset) {
       const { cx, cz, size } = boundsCenterRef.current;
       const camera = cameraRef.current;
@@ -3086,6 +3131,22 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       } else if (preset === 'garden') {
         _camTargetPos.set(cx + dist * 0.5, 7.5, cz - front * dist * 0.85);
         _camTargetLook.set(cx, 2, cz);
+      } else if (preset === 'pool' && pool) {
+        const out = pool.y + pool.depth / 2 < cz ? -1 : 1;
+        // Stands back further on a phone held upright, to get the whole pool in
+        const away = camera.aspect < 1 ? 11 : 7.5;
+        fov = camera.aspect < 1 ? 62 : 50;
+        if (storyFilter === 2) setStoryFilter('all');
+        _camTargetPos.set(pool.x + pool.width * 0.92, 3.9, pool.y + pool.depth / 2 + out * away);
+        _camTargetLook.set(pool.x + pool.width * 0.42, 0.9, pool.y + pool.depth / 2 - out * 3);
+      } else if (preset === 'plot' && project.garden) {
+        const g = project.garden;
+        const far = fitDistance(Math.max(g.width, g.depth) * 0.72, camera.aspect);
+        const mx = g.x + g.width / 2;
+        const mz = g.y + g.depth / 2;
+        if (storyFilter === 2) setStoryFilter('all');
+        _camTargetPos.set(mx + far * 0.42, far * 0.66, mz - front * far * 0.78);
+        _camTargetLook.set(mx, 0, mz - front * 2);
       } else if (preset === 'living' && livingRoom) {
         const r = livingRoom;
         fov = 68;
@@ -3375,6 +3436,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                       ['overview', 'Översikt'],
                       ['entrance', 'Entré'],
                       ['garden', 'Altan'],
+                      ...(pool ? [['pool', 'Poolen']] : []),
+                      ...(project.garden ? [['plot', 'Trädgården']] : []),
                       ['top', 'Ovanifrån'],
                       ...(glassWall ? [['glass', 'Glasväggen']] : []),
                       ...(livingRoom ? [['living', 'Vardagsrum inne']] : []),

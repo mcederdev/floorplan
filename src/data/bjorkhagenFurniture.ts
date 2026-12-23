@@ -2,10 +2,10 @@ import type { Furnishing, FurnishingKind, HouseProject, WallSide } from '../type
 
 /** Furniture of Villa Björkhagen, written in the coordinates of the whole house */
 
-const SIDE: Record<string, WallSide> = { n: 'north', s: 'south', e: 'east', w: 'west' };
+export const SIDE: Record<string, WallSide> = { n: 'north', s: 'south', e: 'east', w: 'west' };
 
 /** Kind, centre x and y, direction of the front, then width, depth and colour when not standard */
-type Entry = [
+export type Entry = [
   kind: FurnishingKind,
   x: number,
   y: number,
@@ -231,17 +231,14 @@ const ROOMS: Record<string, Entry[]> = {
 
 const TERRACES: Record<string, Entry[]> = {
   'vb-terrace': [
-    ['rug', 9.4, 5.55, 's', 3.4, 2.6, GREY],
-    ['dining-table', 9.4, 5.55, 's', 2.2, 0.95],
-    ['grill', 6.95, 5.4, 'e'],
-    ['planter', 7.2, 3.8, 's'],
+    ['rug', 10.0, 5.55, 's', 3.5, 2.6, GREY],
+    ['dining-table', 10.0, 5.55, 's', 2.4, 1.0],
+    ['outdoor-kitchen', 6.92, 5.55, 'e', 3.5],
     ['rug', 16.4, 5.4, 's', 3.4, 2.8, GREY],
     ['outdoor-sofa', 16.4, 4.4, 's', 2.4],
     ['outdoor-chair', 15.6, 6.45, 'n'],
     ['outdoor-chair', 17.2, 6.45, 'n'],
     ['coffee-table', 16.4, 5.4, 's', 1.2, 0.65],
-    ['planter', 18.4, 3.8, 's'],
-    ['planter', 12.7, 3.8, 's', 1.2],
   ],
   'vb2-balcony-s': [
     ['outdoor-chair', 14.7, 15.1, 's'],

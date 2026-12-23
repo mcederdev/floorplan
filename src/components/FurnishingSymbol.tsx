@@ -289,6 +289,115 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
             ))}
           </>
         );
+      case 'outdoor-kitchen': {
+        const gx = -w * 0.2;
+        return (
+          <>
+            {body('#E4DED3', '#7A746A')}
+            <rect x={gx - 0.46 * scale} y={t + 3} width={0.92 * scale} height={d - 6} rx={2} fill="#4A5058" />
+            {[-0.24, -0.08, 0.08, 0.24].map((x) => (
+              <line key={x} x1={gx + x * scale} y1={t + 6} x2={gx + x * scale} y2={-t - 6} stroke="#B9BEC5" strokeWidth={0.7} />
+            ))}
+            <rect x={w * 0.13 - 0.22 * scale} y={t + d * 0.25} width={0.44 * scale} height={d * 0.5} rx={2} fill="#FFFFFF" stroke={STROKE} strokeWidth={0.8} />
+            <circle cx={-l - 0.42 * scale} r={0.3 * scale} fill="#D9A989" stroke="#8C5E41" strokeWidth={0.9} />
+          </>
+        );
+      }
+      case 'parasol':
+        return (
+          <>
+            <polygon
+              points={Array.from({ length: 8 }, (_, i) => `${Math.sin((i * Math.PI) / 4) * (w / 2)},${Math.cos((i * Math.PI) / 4) * (w / 2)}`).join(' ')}
+              fill="#D9CBB2"
+              fillOpacity={0.45}
+              stroke="#A08F70"
+              strokeWidth={0.9}
+            />
+            {[0, 45, 90, 135].map((a) => (
+              <line key={a} x1={0} y1={l} x2={0} y2={-l} transform={`rotate(${a})`} stroke="#A08F70" strokeWidth={0.5} />
+            ))}
+          </>
+        );
+      case 'outdoor-shower':
+        return (
+          <>
+            {body(WOOD, WOOD_LINE)}
+            <circle cy={-d * 0.05} r={w * 0.15} fill="#DCEAF0" stroke={STROKE} strokeWidth={0.8} />
+          </>
+        );
+      case 'pool-ladder':
+        return (
+          <>
+            {[-0.42, 0.42].map((x) => (
+              <line key={x} x1={w * x} y1={t} x2={w * x} y2={-t} stroke="#59626D" strokeWidth={1.4} />
+            ))}
+            <line x1={w * -0.42} y1={d * 0.3} x2={w * 0.42} y2={d * 0.3} stroke="#59626D" strokeWidth={1} />
+          </>
+        );
+      case 'fire-pit':
+        return (
+          <>
+            <circle r={w / 2} fill="#6E5A4B" stroke="#4A3B30" strokeWidth={1} />
+            <circle r={w * 0.28} fill="#E8A04C" />
+          </>
+        );
+      case 'deck-step':
+        return body(WOOD, WOOD_LINE);
+      case 'stepping-stones': {
+        const count = Math.max(2, Math.round(item.depth / 0.72));
+        return (
+          <>
+            {Array.from({ length: count }, (_, i) => (
+              <rect key={i} x={l + ((i % 2) - 0.5) * 0.06 * scale} y={t + (d * (i + 0.11)) / count} width={w} height={(d / count) * 0.78} rx={1.5} fill="#D5D4CF" stroke="#A3A29C" strokeWidth={0.6} />
+            ))}
+          </>
+        );
+      }
+      case 'garden-light':
+        return <circle r={2.4} fill="#F2C65F" stroke="#A9812C" strokeWidth={0.7} />;
+      case 'boulder':
+        return <ellipse rx={w / 2} ry={d * 0.42} fill="#C2C0B9" stroke="#8C8A83" strokeWidth={0.8} />;
+      case 'hedge':
+        return (
+          <>
+            {body('#9DB68C', GREEN_LINE, 5)}
+            <line x1={l + 4} y1={0} x2={-l - 4} y2={0} stroke={GREEN_LINE} strokeWidth={0.6} strokeDasharray="2 5" />
+          </>
+        );
+      case 'birch':
+      case 'pine':
+      case 'fruit-tree':
+      case 'cherry':
+      case 'maple': {
+        const [fill, edge] = {
+          birch: ['#B4CC9B', '#6F8F55'],
+          pine: ['#8FAE93', '#4C6B53'],
+          'fruit-tree': ['#A5C28A', '#64854A'],
+          cherry: ['#EFC4D0', '#B9788E'],
+          maple: ['#D99A8D', '#94483B'],
+        }[item.kind];
+        const lobes = item.kind === 'pine' ? 14 : 10;
+        const r = w / 2;
+        const at = (i: number, k: number) => {
+          const a = (i * Math.PI * 2) / lobes;
+          return `${(Math.cos(a) * r * k).toFixed(1)} ${(Math.sin(a) * r * k).toFixed(1)}`;
+        };
+        return (
+          <>
+            <path
+              d={`M${at(0, 0.88)}${Array.from({ length: lobes }, (_, i) => `Q${at(i + 0.5, 1.12)} ${at(i + 1, 0.88)}`).join('')}Z`}
+              fill={fill}
+              fillOpacity={0.6}
+              stroke={edge}
+              strokeWidth={0.9}
+            />
+            {Array.from({ length: lobes / 2 }, (_, i) => (
+              <path key={i} d={`M0 0L${at(i * 2 + 0.4, 0.6)}`} stroke={edge} strokeWidth={0.6} opacity={0.6} />
+            ))}
+            <circle r={2.6} fill={edge} />
+          </>
+        );
+      }
       case 'coat-rack':
         return (
           <>
