@@ -934,6 +934,19 @@ export function getMediaLayout(m: MediaWall) {
   };
 }
 
+/** False when the TV hangs on an outer wall that is already drawn */
+export function isMediaWallFreestanding(project: HouseProject, m: MediaWall): boolean {
+  const n = SIDE_NORMAL[m.facing];
+  const along = n.x === 0 ? m.x : m.y;
+  const face = n.x === 0 ? m.y : m.x;
+  return !getExteriorRuns(getFloorRooms(project, m.floor), OPPOSITE_SIDE[m.facing]).some(
+    (run) =>
+      Math.abs(run.coord - face) < 0.3 &&
+      run.from < along - m.length / 2 + 0.3 &&
+      run.to > along + m.length / 2 - 0.3
+  );
+}
+
 /** TV walls standing in a room */
 export function getRoomMediaWalls(project: HouseProject, room: Room): MediaWall[] {
   return (project.mediaWalls ?? []).filter(
@@ -946,7 +959,7 @@ export function getRoomMediaWalls(project: HouseProject, room: Room): MediaWall[
   );
 }
 
-/** Two armchairs facing the stove, in living rooms large enough to have a TV corner as well */
+/** Two armchairs facing the stove, side by side, in living rooms large enough to have a TV corner as well */
 export function getStoveChairs(project: HouseProject): { x: number; y: number; floor: 1 | 2; toX: number; toY: number }[] {
   return (project.fireplaces ?? []).flatMap((fp) => {
     const { cornerX, cornerY, dirX, dirY } = getFireplaceShape(fp);
@@ -960,8 +973,8 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
     );
     if (!room || getRoomMediaWalls(project, room).length === 0) return [];
     return [
-      [2.45, 1.15],
-      [1.0, 2.6],
+      [2.7, 0.75],
+      [2.45, 1.95],
     ].map(([u, v]) => ({
       x: cornerX + dirX * u,
       y: cornerY + dirY * v,

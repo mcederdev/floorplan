@@ -6,17 +6,17 @@ export const PRESET_PROJECTS: HouseProject[] = [
     name: 'Villa Björkhagen',
     style: 'Liggande L-villa i 2 plan',
     description:
-      'Tvåplansvilla i L-form med stort kök och vardagsrum som skjuter ut mot söder och öster, balkong runt hörnet ovanpå, tv-vägg vid trappan, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
+      'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, balkong längs hela söderläget, tv-vägg med surround, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
     roofType: 'gable',
     roofPitchDeg: 22,
     ceilingHeight: 2.7,
     facadeMaterial: 'black-timber',
     roofColor: '#2B2E33',
     trimColor: '#1E2024',
-    updatedAt: '2026-12-23T19:00:00Z',
+    updatedAt: '2026-12-23T19:30:00Z',
     rooms: [
       // === PLAN 1 ===
-      // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) och öster (x=19.0) om plan 2
+      // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) om plan 2
       {
         id: 'vb-living',
         name: 'Vardagsrum',
@@ -29,13 +29,13 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floorFinish: 'oak',
         openPlanSides: ['west'],
         openings: [
-          // Börjar söder om hörnkaminen
-          { id: 'op-1', side: 'east', type: 'window', offset: 1.6, width: 2.4 },
-          { id: 'op-1b', side: 'east', type: 'window', offset: 5.2, width: 2.2 },
+          // Ett fönster mellan hörnkaminen och trappan, ett söder om trappan
+          { id: 'op-1', side: 'east', type: 'window', offset: 1.6, width: 1.6 },
+          { id: 'op-1b', side: 'east', type: 'window', offset: 7.0, width: 1.2 },
           { id: 'op-2', side: 'north', type: 'sliding-door', offset: 0.15, width: 2.2 },
           { id: 'op-2b', side: 'north', type: 'window', offset: 3.0, width: 2.6 },
-          { id: 'op-3', side: 'south', type: 'window', offset: 0.8, width: 2.4 },
-          { id: 'op-3b', side: 'south', type: 'window', offset: 4.4, width: 2.2 },
+          // Väster om fönstret är söderväggen fönsterlös för tv:n
+          { id: 'op-3b', side: 'south', type: 'window', offset: 4.7, width: 2.2 },
         ],
       },
       {
@@ -255,14 +255,14 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floor: 2,
         x: 7.7,
         y: 9.9,
-        width: 2.3,
+        width: 3.3,
         depth: 4.5,
         floorFinish: 'oak',
         openSides: ['north'],
         openPlanSides: ['west', 'east'],
         openings: [
-          // Skjutdörr ut på balkongen runt hörnet
-          { id: 'op2-15', side: 'south', type: 'sliding-door', offset: 0.25, width: 1.8 },
+          // Skjutdörr ut på söderbalkongen
+          { id: 'op2-15', side: 'south', type: 'sliding-door', offset: 0.45, width: 2.4 },
         ],
       },
       {
@@ -270,9 +270,9 @@ export const PRESET_PROJECTS: HouseProject[] = [
         name: 'Korridor (galleri)',
         type: 'hallway',
         floor: 2,
-        x: 10.0,
+        x: 11.0,
         y: 9.9,
-        width: 5.0,
+        width: 5.8,
         depth: 1.2,
         floorFinish: 'oak',
         openSides: ['north'],
@@ -284,14 +284,14 @@ export const PRESET_PROJECTS: HouseProject[] = [
         name: 'Kontor / Bibliotek',
         type: 'office',
         floor: 2,
-        x: 10.0,
+        x: 11.0,
         y: 11.1,
-        width: 5.0,
+        width: 5.8,
         depth: 3.3,
         floorFinish: 'oak',
         openings: [
           { id: 'op2-16', side: 'north', type: 'door', offset: 1.4, width: 0.9 },
-          { id: 'op2-17', side: 'south', type: 'window', offset: 2.0, width: 2.0 },
+          { id: 'op2-17', side: 'south', type: 'window', offset: 2.6, width: 2.4 },
         ],
       },
       {
@@ -299,7 +299,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         name: 'Trapphall',
         type: 'hallway',
         floor: 2,
-        x: 15.0,
+        x: 16.8,
         y: 9.9,
         width: 2.2,
         depth: 1.2,
@@ -307,8 +307,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         openSides: ['north'],
         openPlanSides: ['west', 'south'],
         openings: [
-          // Glasdörr rakt fram från trappan ut på balkongen
-          { id: 'op2-st-e', side: 'east', type: 'sliding-door', offset: 0.15, width: 0.9 },
+          { id: 'op2-st-e', side: 'east', type: 'window', offset: 0.15, width: 0.9 },
         ],
       },
     ],
@@ -319,7 +318,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
         floor: 2,
         x: 7.7,
         y: 7.7,
-        width: 9.5,
+        width: 11.3,
         depth: 2.2,
         openToRidge: true,
       },
@@ -327,13 +326,13 @@ export const PRESET_PROJECTS: HouseProject[] = [
     staircases: [
       {
         id: 'vb-stair',
-        x: 15.0,
+        x: 16.8,
         y: 11.1,
         width: 2.2,
         depth: 3.3,
         shape: 'u-turn',
         startSide: 'north',
-        glassRailingSide: 'east',
+        glassRailingSide: 'west',
       },
     ],
     fireplaces: [
@@ -348,16 +347,16 @@ export const PRESET_PROJECTS: HouseProject[] = [
         corner: 'north-east',
       },
     ],
-    // Fönsterlös vägg längs trappans västra sida
+    // På den fönsterlösa delen av vardagsrummets söderyttervägg
     mediaWalls: [
       {
         id: 'vb-tv',
         label: 'Tv-vägg',
         floor: 1,
-        x: 14.88,
-        y: 12.75,
-        length: 3.3,
-        facing: 'west',
+        x: 13.9,
+        y: 16.06,
+        length: 3.6,
+        facing: 'north',
         screenInches: 75,
         surround: true,
         seatDistance: 2.75,
@@ -383,15 +382,6 @@ export const PRESET_PROJECTS: HouseProject[] = [
         y: 14.4,
         width: 12.6,
         depth: 1.8,
-      },
-      {
-        id: 'vb2-balcony-e',
-        label: 'Balkong öster',
-        floor: 2,
-        x: 17.2,
-        y: 7.7,
-        width: 1.8,
-        depth: 6.7,
       },
       {
         id: 'vb2-veranda',

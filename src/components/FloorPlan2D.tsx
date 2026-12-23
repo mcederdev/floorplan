@@ -42,6 +42,7 @@ import {
   getRoomFillColor,
   hasSecondFloor,
   isExteriorSide,
+  isMediaWallFreestanding,
   MEDIA_WALL_THICK,
   PORCH_DEPTH,
   SIDE_NORMAL,
@@ -1648,7 +1649,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   );
                 })}
 
-            {/* TV walls: the wall is always drawn, speakers and sofa follow the furniture setting */}
+            {/* TV walls: a freestanding wall is always drawn, speakers and sofa follow the furniture setting */}
             {(project.mediaWalls ?? [])
               .filter((m) => m.floor === activeFloor)
               .map((m) => {
@@ -1665,7 +1666,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 return (
                   <g key={m.id} pointerEvents="none" data-obstacle>
                     <g transform={`translate(${m.x * SCALE} ${m.y * SCALE}) rotate(${angle})`}>
-                      <rect x={-half} y={-thick} width={half * 2} height={thick} fill="#424750" />
+                      {isMediaWallFreestanding(project, m) && (
+                        <rect x={-half} y={-thick} width={half * 2} height={thick} fill="#424750" />
+                      )}
                       {showFurniture && (
                         <>
                           <rect
@@ -1800,6 +1803,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const flightW = (sw - 4) / 2;
                 const steps = 8;
                 const isRot = st.startSide === 'north';
+                // Open side in the unrotated drawing: flight 1 is to the left, flight 2 to the right
+                const railX = st.glassRailingSide === (isRot ? 'west' : 'east') ? sx + sw : sx;
                 const cxS = sx + sw / 2;
                 const cyS = sy + sd / 2;
                 const shellB = getBounds(getShellRooms(project));
@@ -1829,8 +1834,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         );
                       })}
                       {/* Continuous glass railing lines: outer flight edge + landing */}
-                      <line x1={sx} y1={sy} x2={sx} y2={sy + sd} stroke="#274C77" strokeWidth={3.5} strokeOpacity={0.22} />
-                      <line x1={sx} y1={sy} x2={sx} y2={sy + sd} stroke="#274C77" strokeWidth={1.6} />
+                      <line x1={railX} y1={sy} x2={railX} y2={sy + sd} stroke="#274C77" strokeWidth={3.5} strokeOpacity={0.22} />
+                      <line x1={railX} y1={sy} x2={railX} y2={sy + sd} stroke="#274C77" strokeWidth={1.6} />
                       <line x1={sx} y1={sy} x2={sx + sw} y2={sy} stroke="#274C77" strokeWidth={1.6} />
                       {/* Flight 1 arrow */}
                       <line x1={sx + flightW / 2} y1={sy + sd - 8} x2={sx + flightW / 2} y2={sy + landH + 10} stroke="#274C77" strokeWidth={1.4} />
