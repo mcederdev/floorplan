@@ -60,8 +60,8 @@ const ROOMS: Record<string, Entry[]> = {
   'vb-living': [
     ['picture', 11.75, 16.04, 'n', 0.6, undefined, RUST],
     ['tree', 15.98, 15.65, 'n', 0.6],
-    ['round-rug', 16.6, 9.6, 's', 2.2, 2.2, INK],
-    ['side-table', 17.25, 9.35, 's', 0.4],
+    ['round-rug', 16.5, 9.4, 's', 2.2, 2.2, INK],
+    ['side-table', 17.25, 9.3, 's', 0.4],
     ['plant', 18.62, 10.72, 'w', 0.4],
     ['round-rug', 17.8, 15.3, 'n', 1.4, 1.4, SAND],
     ['armchair', 17.9, 15.35, 'w', undefined, undefined, SAGE],

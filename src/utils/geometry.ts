@@ -1012,7 +1012,7 @@ export function getStoveChairs(project: HouseProject): { x: number; y: number; f
         r.type === 'living' &&
         r.width * r.depth >= 45 &&
         Math.abs(dirX > 0 ? cornerX - r.x : cornerX - r.x - r.width) < 0.3 &&
-        Math.abs(dirY > 0 ? cornerY - r.y : cornerY - r.y - r.depth) < 0.3
+        Math.abs(dirY > 0 ? cornerY - r.y : cornerY - r.y - r.depth) < 0.8
     );
     if (!room || getRoomMediaWalls(project, room).length === 0) return [];
     // Clear of the tracks of a sliding glass wall beside the stove
@@ -1076,6 +1076,18 @@ export function getGlassPanels(w: GlassWall, open: number): { x: number; y: numb
       y: w.y + inward * (i + 0.5) * GLASS_TRACK,
       width: pitch,
     };
+  });
+}
+
+/** Load-bearing pillars between glass walls that stand side by side on the same line */
+export function getGlassPillars(project: Pick<HouseProject, 'glassWalls'>) {
+  const walls = [...(project.glassWalls ?? [])].sort((a, b) => a.x - b.x);
+  return walls.flatMap((w, i) => {
+    const next = walls.find((o, k) => k > i && o.facing === w.facing && Math.abs(o.y - w.y) < 0.05);
+    const x = w.x + w.width;
+    const width = next ? next.x - x : 0;
+    if (!next || width < 0.05 || width > 0.6) return [];
+    return [{ x, y: w.y, width, depth: Math.max(getPocketDepth(w), getPocketDepth(next)), facing: w.facing }];
   });
 }
 

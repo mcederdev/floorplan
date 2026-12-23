@@ -29,6 +29,7 @@ import {
   getBalconyRails,
   getDiningSet,
   getGlassPanels,
+  getGlassPillars,
   getPocketDepth,
   getPocketSpan,
   getVoidWindows,
@@ -1835,7 +1836,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
               const besideGlass =
                 isOwnFloor &&
                 fp.floor === 1 &&
-                (project.glassWalls ?? []).some((w) => Math.abs(w.y - shape.cornerY) < 0.3);
+                (project.glassWalls ?? []).some((w) => Math.abs(w.y - shape.cornerY) < 0.6);
               const labelX = !isOwnFloor
                 ? fx
                 : (shape.cornerX + shape.dirX * (besideGlass ? 0.08 : fp.width + 0.14)) * SCALE;
@@ -2063,6 +2064,15 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const top = w.facing === 'north' ? w.y * SCALE : w.y * SCALE - depth;
                 const [p0, p1] = getPocketSpan(w);
                 const inner = w.facing === 'north' ? top + depth : top;
+                // A stove in front of the pocket hides part of it, so the label moves towards the glass
+                const stove = (project.fireplaces ?? []).some(
+                  (f) => f.floor === 1 && f.x < p1 && f.x + f.width > p0 && Math.abs(f.y + f.depth / 2 - w.y) < 1.2
+                );
+                const pocketLabel = !stove
+                  ? { x: (p0 + p1) / 2, anchor: 'middle' as const }
+                  : w.pocket === 'west'
+                  ? { x: p1 - 0.6, anchor: 'start' as const }
+                  : { x: p0 + 0.6, anchor: 'end' as const };
                 return (
                   <g key={w.id} pointerEvents="none" data-obstacle>
                     <rect x={w.x * SCALE} y={w.y * SCALE - 5} width={w.width * SCALE} height={10} fill="#FFFFFF" />
@@ -2084,9 +2094,9 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       strokeWidth={4}
                     />
                     <text
-                      x={((p0 + p1) / 2) * SCALE}
+                      x={pocketLabel.x * SCALE}
                       y={w.facing === 'north' ? inner + 12 : inner - 6}
-                      textAnchor="middle"
+                      textAnchor={pocketLabel.anchor}
                       fontSize={8.5}
                       fontWeight={600}
                       fill="#1E3B5C"
@@ -2095,7 +2105,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       Väggficka
                     </text>
                     <text
-                      x={(w.x + w.width * (w.pocket === 'west' ? 0.62 : 0.38)) * SCALE}
+                      x={(w.x + w.width * (w.pocket === 'west' ? 0.55 : 0.4)) * SCALE}
                       y={w.facing === 'north' ? inner + 12 : inner - 6}
                       textAnchor="middle"
                       fontSize={8.5}
@@ -2108,6 +2118,20 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   </g>
                 );
               })}
+
+            {activeFloor === 1 &&
+              getGlassPillars(project).map((p) => (
+                <rect
+                  key={p.x}
+                  x={p.x * SCALE}
+                  y={(p.facing === 'north' ? p.y - 0.12 : p.y - p.depth) * SCALE}
+                  width={p.width * SCALE}
+                  height={(p.depth + 0.12) * SCALE}
+                  fill="#1D2025"
+                  pointerEvents="none"
+                  data-obstacle
+                />
+              ))}
 
             {/* Skylights above the top floor */}
             {(activeFloor === 2 || !hasSecondFloor(project)) &&

@@ -206,7 +206,10 @@ export interface MediaWall {
   seatDistance: number;
 }
 
-/** Ground-floor facade of sliding glass panels that all disappear into a pocket in the wall */
+/**
+ * Ground-floor facade of sliding glass panels that all disappear into a pocket in the wall. Two of them with a
+ * narrow gap between them get a load-bearing pillar there.
+ */
 export interface GlassWall {
   id: string;
   label: string;

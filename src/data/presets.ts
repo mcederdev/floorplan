@@ -15,7 +15,7 @@ export const PRESET_PROJECTS: HouseProject[] = [
     facadeMaterial: 'black-timber',
     roofColor: '#2B2E33',
     trimColor: '#1E2024',
-    updatedAt: '2026-12-23T21:30:00Z',
+    updatedAt: '2026-12-23T22:00:00Z',
     rooms: [
       // === PLAN 1 ===
       // Kök och vardagsrum skjuter ut 1,8 m söder (y=16.2) om plan 2
@@ -341,24 +341,36 @@ export const PRESET_PROJECTS: HouseProject[] = [
         label: 'Hörnkamin',
         floor: 1,
         x: 17.98,
-        y: 7.82,
+        // Framför väggfickan, som är 0,36 m djup
+        y: 8.07,
         width: 0.9,
         depth: 0.9,
         corner: 'north-east',
       },
     ],
-    // Hela sällskapsdelens norrvägg fram till hörnkaminen, med väggficka i köket
+    // Sällskapsdelens norrvägg i två delar med en bärande pelare emellan. Varje del har sin egen väggficka.
     glassWalls: [
       {
         id: 'vb-glasvagg',
         label: 'Glasvägg',
-        x: 8.13,
+        x: 8.11,
         y: 7.7,
-        width: 9.72,
+        width: 4.47,
         facing: 'north',
         pocket: 'west',
-        pocketWidth: 1.73,
-        panels: 6,
+        pocketWidth: 1.71,
+        panels: 3,
+      },
+      {
+        id: 'vb-glasvagg-ost',
+        label: 'Glasvägg',
+        x: 12.82,
+        y: 7.7,
+        width: 4.47,
+        facing: 'north',
+        pocket: 'east',
+        pocketWidth: 1.71,
+        panels: 3,
       },
     ],
     skylights: [

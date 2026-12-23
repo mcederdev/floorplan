@@ -14,6 +14,7 @@ import {
   getBalconyRails,
   getChimney,
   getGlassPanels,
+  getGlassPillars,
   getSkylightHeights,
   getVoidWindows,
   GLASS_WALL_H,
@@ -249,6 +250,18 @@ function buildFacade(project: HouseProject, side: WallSide) {
               {rect('p', p.x + 0.035, p.x + p.width - 0.035, PLINTH_H + 0.05, PLINTH_H + GLASS_WALL_H - 0.02, { fill: GLASS })}
             </g>
           ))}
+        </g>
+      ),
+    });
+  }
+
+  for (const p of getGlassPillars(project)) {
+    if (p.facing !== side) continue;
+    parts.push({
+      near: nearness(p.y) + 0.02,
+      el: (
+        <g key={`pelare-${p.x}`}>
+          {rect('p', p.x, p.x + p.width, PLINTH_H, PLINTH_H + GLASS_WALL_H + 0.05, { fill: trim, stroke: line, strokeWidth: 0.6 })}
         </g>
       ),
     });
