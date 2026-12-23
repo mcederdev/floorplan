@@ -336,7 +336,7 @@ app.post('/api/architect', async (req, res) => {
       status === 429
         ? 'Arkitekttjänsten är tillfälligt hårt belastad. Vänta en kort stund och försök igen.'
         : status === 403 || status === 401
-        ? 'Kunde inte autentisera mot AI-tjänsten. Kontrollera API-nyckeln under Settings > Secrets.'
+        ? 'Kunde inte autentisera mot AI-tjänsten. Kontrollera GEMINI_API_KEY i serverns miljövariabler.'
         : 'Kunde inte kontakta arkitekten just nu. Försök igen om en stund.';
     return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
   }
