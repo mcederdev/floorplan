@@ -1,0 +1,209 @@
+export type RoomType =
+  | 'living'
+  | 'kitchen'
+  | 'dining'
+  | 'bedroom'
+  | 'master'
+  | 'bathroom'
+  | 'wc'
+  | 'hallway'
+  | 'laundry'
+  | 'office'
+  | 'storage'
+  | 'sauna'
+  | 'garage';
+
+export type RoofType = 'gable' | 'shed' | 'flat' | 'hip';
+
+export type FacadeMaterial =
+  | 'black-timber'
+  | 'falu-red'
+  | 'plaster'
+  | 'natural-wood';
+
+export type FloorFinish = 'oak' | 'tile' | 'concrete' | 'pine' | 'stone';
+
+export type WallSide = 'north' | 'south' | 'east' | 'west';
+
+export type OpeningType = 'window' | 'door' | 'sliding-door' | 'front-door' | 'arch';
+
+export interface Opening {
+  id: string;
+  side: WallSide;
+  type: OpeningType;
+  /** Offset from left/top of wall in meters */
+  offset: number;
+  width: number;
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  type: RoomType;
+  /** 1 = ground floor, 2 = upper floor */
+  floor: 1 | 2;
+  /** Coordinates in meters relative to plot origin (x=east, y=south) */
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  floorFinish: FloorFinish;
+  openings: Opening[];
+  /** Interior/gallery sides rendered with a balustrade railing instead of a solid wall */
+  openSides?: WallSide[];
+  /** Interior sides completely open with no wall or railing (open-plan layout) */
+  openPlanSides?: WallSide[];
+  /** Interior sides rendered as a floor-to-ceiling framed glass partition (e.g. sauna -> bathroom) */
+  glassWallSides?: WallSide[];
+}
+
+export interface FloorVoid {
+  id: string;
+  label: string;
+  floor: 2;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** True when the ceiling opens all the way up to the roof ridge (ryggåstak) */
+  openToRidge?: boolean;
+}
+
+export interface Staircase {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** Optional staircase geometry ('u-turn' builds two flights + mid-landing) */
+  shape?: 'straight' | 'u-turn';
+  /** Which end starts on Floor 1 going up toward Floor 2 */
+  startSide: WallSide;
+  /** Exposed side that receives a sloping glass balustrade railing */
+  glassRailingSide?: WallSide;
+}
+
+export interface Terrace {
+  id: string;
+  label: string;
+  floor?: 1 | 2;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  hasPergola?: boolean;
+  hasJacuzzi?: boolean;
+}
+
+export interface HouseProject {
+  id: string;
+  name: string;
+  style: string;
+  description: string;
+  roofType: RoofType;
+  roofPitchDeg: number;
+  ceilingHeight: number;
+  facadeMaterial: FacadeMaterial;
+  roofColor: string;
+  trimColor: string;
+  rooms: Room[];
+  terraces: Terrace[];
+  voids?: FloorVoid[];
+  staircases?: Staircase[];
+  updatedAt: string;
+}
+
+export interface ArchitectMessage {
+  id: string;
+  role: 'user' | 'architect';
+  content: string;
+  timestamp: string;
+  didUpdatePlan?: boolean;
+}
+
+export interface ArchitectResponsePayload {
+  reply: string;
+  suggestedPrompts: string[];
+  project?: HouseProject;
+}
+
+export type ActiveTab = 'plan' | 'model3d' | 'elevation' | 'schedule';
+export type SunPreset = 'morning' | 'noon' | 'golden' | 'dusk';
+export type CameraPreset = 'overview' | 'entrance' | 'garden' | 'top';
+export type BuildStandard = 'bas' | 'standard' | 'architect';
+
+export const ROOM_TYPE_LABELS: Record<RoomType, string> = {
+  living: 'Vardagsrum',
+  kitchen: 'Kök',
+  dining: 'Matplats',
+  bedroom: 'Sovrum',
+  master: 'Föräldrasovrum',
+  bathroom: 'Badrum',
+  wc: 'Gäst-WC',
+  hallway: 'Hall / Entré',
+  laundry: 'Tvättstuga',
+  office: 'Kontor',
+  storage: 'Förråd / Klädkammare',
+  sauna: 'Bastu',
+  garage: 'Garage',
+};
+
+export const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
+  oak: 'Ekparkett',
+  tile: 'Klinker',
+  concrete: 'Slipbetong',
+  pine: 'Furuplank',
+  stone: 'Kalksten',
+};
+
+export const FACADE_META: Record<
+  FacadeMaterial,
+  { label: string; hex: string; secondaryHex: string; description: string }
+> = {
+  'black-timber': {
+    label: 'Svart träpanel',
+    hex: '#282B30',
+    secondaryHex: '#1D2024',
+    description: 'Stående järnvitriol/tjärsvart granpanel',
+  },
+  'falu-red': {
+    label: 'Falu rödfärg',
+    hex: '#8C2F26',
+    secondaryHex: '#73241C',
+    description: 'Klassisk svensk slamfärg med vita knutar',
+  },
+  plaster: {
+    label: 'Varm puts',
+    hex: '#E6E2DA',
+    secondaryHex: '#D5D0C6',
+    description: 'Slät kalkputs i bruten stennyans',
+  },
+  'natural-wood': {
+    label: 'Naturträ (lärk)',
+    hex: '#B38D63',
+    secondaryHex: '#9C7850',
+    description: 'Obehandlad sibirisk lärk som grånar vackert',
+  },
+};
+
+export const ROOF_TYPE_LABELS: Record<RoofType, string> = {
+  gable: 'Sadeltak',
+  shed: 'Pulpettak',
+  flat: 'Platt tak',
+  hip: 'Valmat tak',
+};
+
+export const WALL_SIDE_LABELS: Record<WallSide, string> = {
+  north: 'Norr',
+  south: 'Söder',
+  east: 'Öster',
+  west: 'Väster',
+};
+
+export const OPENING_TYPE_LABELS: Record<OpeningType, string> = {
+  window: 'Fönster',
+  door: 'Innerdörr',
+  'sliding-door': 'Skjutdörr (altan)',
+  'front-door': 'Ytterdörr',
+  arch: 'Öppet valv',
+};

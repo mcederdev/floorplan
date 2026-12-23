@@ -1,0 +1,6 @@
+{
+  "name": "Ritstudio",
+  "description": "Interaktiv svensk arkitektstudio för att rita och visualisera ditt drömhus i 2D-planritning, fasader och 3D-modell med AI-stöd.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
