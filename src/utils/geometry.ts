@@ -546,6 +546,9 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       ...(st.platforms && {
         platforms: { ...st.platforms, turn: st.platforms.turn === 'west' ? ('east' as const) : ('west' as const) },
       }),
+      ...(st.winders && {
+        winders: { ...st.winders, turn: st.winders.turn === 'west' ? ('east' as const) : ('west' as const) },
+      }),
     })),
     garden: flipGarden(project.garden, 'x', flipX),
     glassWalls: project.glassWalls?.map((w) => ({
@@ -668,7 +671,7 @@ export const getRiserCount = (rise: number) => Math.max(12, Math.round(rise / 0.
 /** The platforms at the foot of a staircase, the lowest and largest first */
 export function getStairPlatforms(st: Staircase): PlanRect[] {
   const p = st.platforms;
-  if (!p || st.shape === 'u-turn' || (st.startSide !== 'north' && st.startSide !== 'south')) return [];
+  if (!p || (st.shape ?? 'straight') !== 'straight' || (st.startSide !== 'north' && st.startSide !== 'south')) return [];
   return Array.from({ length: p.count }, (_, i) => {
     const out = (p.count - 1 - i) * p.tread;
     const width = st.width + out;
@@ -680,6 +683,24 @@ export function getStairPlatforms(st: Staircase): PlanRect[] {
       depth,
     };
   });
+}
+
+/** The stretch of a gallery railing that is left when straight stairs arrive beside it */
+export function getRailingSpan(project: HouseProject, room: Room, side: WallSide): [number, number] {
+  const horizontal = side === 'north' || side === 'south';
+  let [from, to] = horizontal ? [room.x, room.x + room.width] : [room.y, room.y + room.depth];
+  const line = { north: room.y, south: room.y + room.depth, west: room.x, east: room.x + room.width }[side];
+  for (const st of project.staircases ?? []) {
+    // Stairs that start away from the railing end at it
+    if (room.floor !== 2 || st.startSide !== side) continue;
+    const top = { north: st.y, south: st.y, west: st.x, east: st.x }[side] + (side === 'north' ? st.depth : side === 'west' ? st.width : 0);
+    if (Math.abs(top - line) > 0.15) continue;
+    const [a, b] = horizontal ? [st.x, st.x + st.width] : [st.y, st.y + st.depth];
+    if (b < from + 0.1 || a > to - 0.1) continue;
+    if (a - from > to - b) to = a;
+    else from = b;
+  }
+  return [from, to];
 }
 
 /** The half of a U-turn staircase that starts on the ground floor */

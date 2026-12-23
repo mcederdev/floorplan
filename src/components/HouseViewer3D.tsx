@@ -58,8 +58,7 @@ import {
   PORCH_DEPTH,
   SIDE_NORMAL,
   getFirstFlight,
-  getRiserCount,
-  getStairPlatforms,
+  getRailingSpan,
   getStairwell,
   getStairwellWalls,
   subtractRects,
@@ -88,6 +87,7 @@ import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../u
 import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { buildTerraceStairs } from '../utils/terraceStairs3d';
 import { buildAwning, buildGlassShade, createScreenMaterial } from '../utils/shading3d';
+import { buildStairs } from '../utils/stairs3d';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
@@ -1298,19 +1298,22 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             if (isOpenRailing) {
               const rH = 1.05;
               const isHoriz = side === 'north' || side === 'south';
-              const spanLen = isHoriz ? room.width : room.depth;
+              // Stairs that arrive at the end of a railing leave a gap in it
+              const [spanFrom, spanTo] = getRailingSpan(project, room, side);
+              const spanLen = spanTo - spanFrom;
+              const spanMid = (spanFrom + spanTo) / 2;
               const rx =
                 side === 'west'
                   ? room.x + 0.05
                   : side === 'east'
                   ? room.x + room.width - 0.05
-                  : room.x + room.width / 2;
+                  : spanMid;
               const rz =
                 side === 'north'
                   ? room.y + 0.05
                   : side === 'south'
                   ? room.y + room.depth - 0.05
-                  : room.y + room.depth / 2;
+                  : spanMid;
 
               const glassRail = new THREE.Mesh(
                 isHoriz
@@ -1338,9 +1341,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   trimMat
                 );
                 if (isHoriz) {
-                  post.position.set(room.x + t * room.width, baseY + rH / 2, rz);
+                  post.position.set(spanFrom + t * spanLen, baseY + rH / 2, rz);
                 } else {
-                  post.position.set(rx, baseY + rH / 2, room.y + t * room.depth);
+                  post.position.set(rx, baseY + rH / 2, spanFrom + t * spanLen);
                 }
                 target.add(post);
               }
@@ -2343,8 +2346,6 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const stairTopY = plinthH + ceilingH + floorSlabH;
       const totalRise = stairTopY - stairBaseY;
 
-      const platformBaseMat = new THREE.MeshStandardMaterial({ color: 0xb98f61, roughness: 0.8 });
-      const stepLightMat = new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffc987, emissiveIntensity: 0.9 });
       for (const st of project.staircases ?? []) {
         if (st.shape === 'u-turn') {
           const landD = st.depth * 0.34;
@@ -2490,107 +2491,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           continue;
         }
 
-        const risers = getRiserCount(totalRise);
-        const stepRise = totalRise / risers;
-        const verticalRun = st.startSide === 'north' || st.startSide === 'south';
-        const goesSouth = st.startSide === 'north';
-
-        // Broad platforms where the stairs turn into the room, with a line of light under each edge
-        const platforms = getStairPlatforms(st);
-        platforms.forEach((p, i) => {
-          const top = stairBaseY + (i + 1) * stepRise;
-          const px = p.x + p.width / 2;
-          const pz = p.y + p.depth / 2;
-          const slab = new THREE.Mesh(new THREE.BoxGeometry(p.width, 0.06, p.depth), woodFurnMat);
-          slab.position.set(px, top - 0.03, pz);
-          slab.castShadow = true;
-          slab.receiveShadow = true;
-          const base = new THREE.Mesh(new THREE.BoxGeometry(p.width - 0.08, stepRise - 0.06, p.depth - 0.08), platformBaseMat);
-          base.position.set(px, top - 0.06 - (stepRise - 0.06) / 2, pz);
-          const light = new THREE.Mesh(new THREE.BoxGeometry(p.width - 0.06, 0.012, p.depth - 0.06), stepLightMat);
-          light.position.set(px, top - 0.067, pz);
-          houseGroup.add(slab, base, light);
-        });
-
-        const baseY = stairBaseY + platforms.length * stepRise;
-        const treads = risers - platforms.length - 1;
-        const runLen = verticalRun ? st.depth : st.width;
-        const stepDepth = runLen / treads;
-
-        // Open risers for a light staircase, with thick treads that leave less than 10 cm between them
-        const treadH = Math.max(0.05, stepRise - 0.095);
-        for (let i = 0; i < treads; i++) {
-          const yStep = baseY + (i + 1) * stepRise - treadH / 2;
-          const t = (i + 0.5) / treads;
-          const tread = new THREE.Mesh(
-            verticalRun
-              ? new THREE.BoxGeometry(st.width - 0.08, treadH, stepDepth * 1.06)
-              : new THREE.BoxGeometry(stepDepth * 1.06, treadH, st.depth - 0.08),
-            woodFurnMat
-          );
-          if (verticalRun) {
-            const zPos = goesSouth ? st.y + t * st.depth : st.y + (1 - t) * st.depth;
-            tread.position.set(st.x + st.width / 2, yStep, zPos);
-          } else {
-            const goesEast = st.startSide === 'west';
-            const xPos = goesEast ? st.x + t * st.width : st.x + (1 - t) * st.width;
-            tread.position.set(xPos, yStep, st.y + st.depth / 2);
-          }
-          tread.castShadow = true;
-          tread.receiveShadow = true;
-          houseGroup.add(tread);
-        }
-
-        // Slim steel stringers along both ends of the treads
-        if (verticalRun) {
-          // Follows the front edges of the treads, from the first one up to the floor above
-          const rise = treads * stepRise;
-          const lowY = baseY + stepRise;
-          const midY = lowY + rise / 2;
-          const midZ = st.y + st.depth / 2;
-          const slopeLen = Math.hypot(st.depth, rise);
-          const slopeAng = Math.atan2(rise, st.depth);
-          for (const x of [st.x + 0.03, st.x + st.width - 0.03]) {
-            const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, slopeLen - 0.1), trimMat);
-            stringer.position.set(x, midY - 0.17, midZ);
-            // Positive Z going south climbs UP when rotated around X by negative slopeAng
-            stringer.rotation.x = goesSouth ? -slopeAng : slopeAng;
-            stringer.castShadow = true;
-            houseGroup.add(stringer);
-          }
-
-          // Sloping glass balustrade down the open side
-          if (st.glassRailingSide === 'west' || st.glassRailingSide === 'east') {
-            // Stands on the treads, clear of a wall along the opening upstairs
-            const rx = st.glassRailingSide === 'west' ? st.x + 0.1 : st.x + st.width - 0.1;
-            const rH = 0.95;
-            const climb = goesSouth ? rise : -rise;
-
-            const shape = new THREE.Shape();
-            shape.moveTo(0, 0);
-            shape.lineTo(st.depth, climb);
-            shape.lineTo(st.depth, climb + rH);
-            shape.lineTo(0, rH);
-            shape.closePath();
-
-            const gGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false });
-            gGeo.rotateY(-Math.PI / 2);
-            gGeo.translate(rx + 0.02, goesSouth ? lowY : lowY + rise, st.y);
-            houseGroup.add(new THREE.Mesh(gGeo, railMat));
-
-            const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, slopeLen + 0.08), trimMat);
-            handrail.position.set(rx, midY + rH, midZ);
-            handrail.rotation.x = goesSouth ? -slopeAng : slopeAng;
-            houseGroup.add(handrail);
-
-            // Vertical steel posts anchoring glass railing
-            for (const f of [0.01, 0.33, 0.67, 0.99]) {
-              const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, rH + 0.1, 0.06), trimMat);
-              post.position.set(rx, lowY + rise * f + (rH - 0.1) / 2, st.y + st.depth * (goesSouth ? f : 1 - f));
-              houseGroup.add(post);
-            }
-          }
-        }
+        const stairs = buildStairs(st, totalRise, { wood: woodFurnMat, steel: trimMat, glass: railMat });
+        stairs.position.y = stairBaseY;
+        houseGroup.add(stairs);
       }
 
       // Welcoming Scandinavian Main Entrance (`Huvudentré`) + Canopy + Steps + Planters + Sconces
