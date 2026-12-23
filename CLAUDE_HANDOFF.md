@@ -36,6 +36,10 @@
 - Keep `DISABLE_HMR` WebSocket fix in `server.ts`. No `window.alert`/`window.open` or `backdrop-filter` over WebGL.
 - Verify Plan 1 & Plan 2 have zero room overlaps and zero out-of-bounds openings, then run `npm run build` and `npm run lint`.
 
+### 3D tools
+- `src/utils/sun.ts` gives the real position of the sun in Stockholm for three days of the year and the share of an area that the house leaves in the sun. The sun study in `HouseViewer3D.tsx` uses it instead of the light presets.
+- The guided tour is a list of stops (`tour`) that reuse the camera presets. Touching the model ends it.
+
 ### Garden
 - `HouseProject.garden` holds `areas` (deck, pool, gravel, bed) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.
 - `getDeckHeight`: ground decks are level with the indoor floor when the project has a glass wall, otherwise 0.26 m.
