@@ -73,6 +73,7 @@ export type FurnishingKind =
   | 'toilet'
   | 'vanity'
   | 'shower'
+  | 'bathtub'
   | 'towel-rail'
   | 'sauna-bench'
   | 'sauna-heater'

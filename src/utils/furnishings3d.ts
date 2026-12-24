@@ -552,6 +552,30 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.tube(BRASS, 0.13, 0.13, 0.015, [0, 2.09, -d / 2 + 0.36], 'metal');
       p.box(BRASS, [0.24, 0.04, 0.05], [0, 1.05, -d / 2 + 0.05], 'metal');
       break;
+    case 'bathtub': {
+      const height = 0.56;
+      const rounded = (path: THREE.Path, bw: number, bd: number, r: number) => {
+        const [x, y] = [bw / 2, bd / 2];
+        path.moveTo(-x + r, -y).lineTo(x - r, -y).quadraticCurveTo(x, -y, x, -y + r).lineTo(x, y - r).quadraticCurveTo(x, y, x - r, y);
+        path.lineTo(-x + r, y).quadraticCurveTo(-x, y, -x, y - r).lineTo(-x, -y + r).quadraticCurveTo(-x, -y, -x + r, -y);
+        return path;
+      };
+      const rim = rounded(new THREE.Shape(), w, d, 0.04) as THREE.Shape;
+      rim.holes.push(rounded(new THREE.Path(), w - 0.14, d - 0.14, 0.2));
+      const up: Vec3 = [-Math.PI / 2, 0, 0];
+      p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 10 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
+      p.box('#EEF1F1', [w - 0.1, 0.1, d - 0.1], [0, 0.09, 0], 'gloss');
+      p.add(new THREE.ShapeGeometry(rounded(new THREE.Shape(), w - 0.13, d - 0.13, 0.2) as THREE.Shape, 10), '#A9D3E0', [0, 0.4, 0], 'gloss', up);
+      // Mixer and hand shower on the wall, a tray with a candle across the tub
+      p.box(BRASS, [0.26, 0.04, 0.05], [0, 0.8, -d / 2 + 0.03], 'metal');
+      p.box(BRASS, [0.03, 0.02, 0.2], [0, 0.78, -d / 2 + 0.12], 'metal');
+      p.tube(BRASS, 0.01, 0.01, 0.5, [0.3, 1.1, -d / 2 + 0.03], 'metal');
+      p.tube(BRASS, 0.045, 0.02, 0.05, [0.3, 1.36, -d / 2 + 0.06], 'metal', [1.1, 0, 0]);
+      p.box(OAK, [0.18, 0.02, d - 0.04], [-w * 0.2, height + 0.012, 0]);
+      p.tube('#E9DFC9', 0.03, 0.03, 0.08, [-w * 0.2, height + 0.062, -0.1]);
+      p.soft('#8A9A83', [0.24, 0.05, 0.3], [w / 2 - 0.16, height + 0.03, 0.02]);
+      break;
+    }
     case 'towel-rail':
       for (const s of [-1, 1]) p.box(DARK, [0.02, 1.0, 0.02], [s * (w / 2 - 0.01), 1.3, 0], 'metal');
       for (let i = 0; i < 7; i++) p.box(DARK, [w, 0.018, 0.018], [0, 0.86 + i * 0.145, 0], 'metal');
