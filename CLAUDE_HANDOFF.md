@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 47, gives `ritstudio_projects_v47` / `ritstudio_active_id_v47`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 48, gives `ritstudio_projects_v48` / `ritstudio_active_id_v48`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -33,6 +33,8 @@
 - `HouseProject.shading` adds outdoor screens and an awning (`shading3d.ts`). Parts marked with `markShade` only show while the Solskydd switch is down.
 - `Garden.fences` are straight glass fences with gates (`fence.ts` for plan and 3D, `fence3d.ts`). Keep climbable furniture a metre away on the outside.
 - `HouseProject.skylights?: Skylight[]` are outlines seen from above. Each must lie on one roof slope (`getSkylightHeights`); gable roofs get real holes.
+- `HouseProject.dormers?: Dormer[]` are dormers with their own gable on the north or south slope of a gable roof. `getDormerShape` gives heights, valleys and windows to 3D (`buildDormer`), facades and plan. The ridge reaches the main ridge, so the main roof has to be steep (about 30 degrees or more) for the windows to fit.
+- Inner walls of the top storey go up to the underside of a gable roof (requested by the user): `continueToRoof` in `HouseViewer3D.tsx` collects them while the storey is built and `buildWallToRoof` draws the upper part in the roof group. There is no flat ceiling upstairs.
 - `FloorVoid.glazing: 'windows'` gives a row of smaller windows (`getVoidWindows`) instead of the tall glass front.
 - `Room.furniture` and `Terrace.furniture` (`Furnishing[]`) place furniture piece by piece: `x`/`y` is the centre from the room's NW corner, `facing` is where the front points. Kinds and standard sizes are in `src/utils/furnishings.ts`, the plan symbols in `src/components/FurnishingSymbol.tsx`, the 3D models in `src/utils/furnishings3d.ts` (all pieces on a floor are merged to one mesh per surface, keep it that way for phones). Rooms without the field get standard furniture from their type. The furniture of Villa Björkhagen is in `src/data/bjorkhagenFurniture.ts`, written in house coordinates.
 - Kitchen cabinets and appliances share one set of measurements at the top of `furnishings3d.ts` (0.6 m deep, fronts flush, same plinth, base top 0.9, tall and wall cabinets to 2.18). Place them edge to edge with backs and fronts in line, and close corners and gaps with `cabinet-end` / `tall-panel`. Only the kinds in `ROUND` (`furnishings.ts`) get their depth from their width.
@@ -57,7 +59,7 @@
 - A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v47)
+## Current State of Villa Björkhagen (v48)
 - **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
 - Carport `tr-carport` (`x:-8.2..-2.2, y:11.4..22.0`, 63.6 m2, 4.6 m from the plot edge) with a drive to the road. The closed room at the back is a 27 m2 workshop (`storage: 5`, `storageLabel`) with a window, a rooflight and a 2.2 m double door; its furniture is in the garden's list. It needs a building permit. `carport3d.ts` builds it, `workshop3d.ts` the tools.
 - Outdoor stairs from the fire pit up to the jacuzzi: `stairs` on `vb2-veranda`, placed by `getTerraceStairs` (relative to the terrace). `getJacuzzi` places the tub; `jacuzziEnd` keeps it at the right end when the house is mirrored.
@@ -66,6 +68,7 @@
 - Garden in `src/data/bjorkhagenGarden.ts` (plot `x:-12.8, y:-15, 39.3 x 42 m`, house coordinates). Sun deck `x:6.4..19, y:-4.5..3.5` continues from the terrace, both level with the floor inside and with a 1.2 m glass fence round the sun deck; a glass door in `vb-passage` leads from the pool to the bathroom; pool `x:8..17.4, y:-3..0.6`; fire pit to the west; outdoor kitchen on the terrace against the west wing. Keep tall trees out of the line from the north to the glass wall.
 - Glass wall towards the terrace in two halves (`vb-glasvagg` `x:8.11..12.58`, `vb-glasvagg-ost` `x:12.82..17.29`, `y:7.7`, three panels each) with a load-bearing pillar between them. Each half slides away from the pillar into its own pocket (`x:6.4..8.11` in the kitchen, `x:17.29..19` behind the stove). A structural engineer must size the pillar and beams, and the pocket wall behind the stove needs fire protection.
 - Kitchen in L-form: tall units, sink and dishwasher along the south wall, with a low 2.6 m window (`op-5`, 1.0–1.4 m up) between the worktop and 2.74 m of wall cabinets, and a worktop with hob, oven and wine fridge towards the living room (`x:10.1..11.1, y:12.6..16.06`, bar stools on the living room side).
-- Skylights: five over kitchen/living room (through the void), two over `vb2-loft`, two over `vb2-master`. Dining table for ten.
+- Skylights: five over kitchen/living room (through the void), two over `vb2-master`. Dining table for ten.
+- Dormer `tk-allrum` over `vb2-loft` above the sliding door, towards the entrance, after a photo from the user. It replaced two skylights, and the roof pitch went from 22 to 32 degrees to make room for it.
 - Balconies: `vb2-balcony-s` (`0..19.0, 14.4..16.2`, roof of the ground floor, along the whole entrance side with sliding doors from `vb2-master` and `vb2-loft`) and `vb2-veranda` (jacuzzi).
 - Removed per user request (do NOT re-add): hallway built-in wardrobe/bench, under-stair storage, old living room wood stove, freestanding TV wall in the living room.

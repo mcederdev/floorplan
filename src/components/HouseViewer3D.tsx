@@ -105,7 +105,7 @@ import {
 import { loadLook, saveLook } from '../utils/lookSettings';
 import { WalkControls } from '../utils/walkControls';
 import { WalkOverlay } from './WalkOverlay';
-import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
+import { applyMetricUv, buildDormer, buildGableRoof, buildSkylight, buildWallToRoof } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
 function getViewSides(project: HouseProject, cx: number): { open: 1 | -1; entry: 1 | -1 } {
@@ -908,6 +908,38 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         target.add(panel);
       };
 
+      // Inner walls of the top storey go on up to the underside of a gable roof
+      const topFloor = f2Rooms.length > 0 ? 2 : 1;
+      const wallsToRoof: { horizontal: boolean; coord: number; from: number; to: number; thick: number }[] = [];
+      const continueToRoof = (room: HouseProject['rooms'][number], side: WallSide, thick: number) => {
+        if (room.floor !== topFloor || project.roofType !== 'gable') return;
+        const horizontal = side === 'north' || side === 'south';
+        const edgeOf = (r: typeof room, s: WallSide) =>
+          s === 'north' ? r.y : s === 'south' ? r.y + r.depth : s === 'west' ? r.x : r.x + r.width;
+        const spanOf = (r: typeof room) => (horizontal ? [r.x, r.x + r.width] : [r.y, r.y + r.depth]);
+        const coord = edgeOf(room, side);
+        const [start, end] = spanOf(room);
+        for (const other of getShellRooms(project)) {
+          if (other.id === room.id || Math.abs(edgeOf(other, OPPOSITE_SIDE[side]) - coord) > 0.08) continue;
+          const [o0, o1] = spanOf(other);
+          // The same wall also belongs to the room on its other side
+          const drawn = wallsToRoof
+            .filter((w) => w.horizontal === horizontal && Math.abs(w.coord - coord) < 0.08)
+            .sort((a, b) => a.from - b.from);
+          let from = Math.max(start, o0);
+          const to = Math.min(end, o1);
+          const add = (a: number, b: number) => {
+            if (b > a + 0.05) wallsToRoof.push({ horizontal, coord, from: a - 0.02, to: b + 0.02, thick });
+          };
+          for (const w of drawn) {
+            if (w.to <= from || w.from >= to) continue;
+            add(from, w.from);
+            from = Math.max(from, w.to);
+          }
+          add(from, to);
+        }
+      };
+
       const buildFloor = (rooms: HouseProject['rooms'], baseY: number, target: THREE.Group) => {
         const placed: PlacedFurnishing[] = rooms.flatMap(getFurnishings);
         if (placed.length > 0) target.add(buildFurnishings(placed, baseY + 0.027, ceilingH - 0.03));
@@ -1437,6 +1469,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               if (otherGlassShare && sideDoors.length === 0) {
                 continue;
               }
+              continueToRoof(room, side, innerThick);
 
               const saunaGlassMat = new THREE.MeshPhysicalMaterial({
                 color: 0xdff2fa,
@@ -1584,6 +1617,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 : room.y + room.depth;
             const segStart = isHorizWall ? room.x : room.y;
             const segEnd = segStart + wallLen;
+            continueToRoof(room, side, thick);
             const archH = 2.25;
 
             // Holes in the wall: where along it, and their lower and upper edge
@@ -2816,8 +2850,27 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             ridgeBeam: woodFurnMat,
           },
           roofGroup,
-          project.skylights
+          project.skylights,
+          project.dormers
         );
+        for (const run of wallsToRoof) roofGroup.add(buildWallToRoof(roof, run, intWallMat));
+        const gutterMat = new THREE.MeshStandardMaterial({ color: 0x5d6268, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
+        // Duller than the main roof, whose sheen turns these steep slopes almost white
+        const dormerRoofMat = roofMat.clone();
+        dormerRoofMat.metalness = 0.1;
+        dormerRoofMat.roughness = 0.85;
+        for (const d of project.dormers ?? []) {
+          const dormer = buildDormer(roof, d, {
+            roof: dormerRoofMat,
+            facade: extWallMat,
+            trim: trimMat,
+            soffit: soffitMat,
+            lining: intWallMat,
+            glass: clearGlassMat,
+            gutter: gutterMat,
+          });
+          if (dormer) roofGroup.add(dormer);
+        }
       }
 
       wings.forEach((wing) => {

@@ -41,6 +41,8 @@ import {
   getScreenSize,
   getShellRooms,
   getStoveChairs,
+  getDormerShape,
+  getRoofModel,
   getVoidGlazing,
   hasDiningArea,
   isTerraceSouth,
@@ -2178,6 +2180,28 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     <title>Takfönster</title>
                     <rect x={x} y={y} width={w} height={d} fill="#BFE0F0" fillOpacity={0.35} strokeWidth={1.2} strokeDasharray="4 3" />
                     <path d={`M${x} ${y} L${x + w} ${y + d} M${x + w} ${y} L${x} ${y + d}`} strokeWidth={0.6} strokeDasharray="4 3" />
+                  </g>
+                );
+              })}
+
+            {/* Dormers: side walls, valleys and ridge of the roof above */}
+            {(activeFloor === 2 || !hasSecondFloor(project)) &&
+              (project.dormers ?? []).map((d) => {
+                const shape = getDormerShape(getRoofModel(project), project.roofType, d);
+                if (!shape) return null;
+                const at = (x: number, y: number) => `${x * SCALE} ${y * SCALE}`;
+                const wallEnd = shape.meets(shape.plate);
+                const top = at(shape.cx, shape.meets(shape.ridge));
+                return (
+                  <g key={d.id} pointerEvents="none" stroke="#3B7A9E" fill="none" strokeDasharray="4 3">
+                    <title>Takkupa</title>
+                    <path
+                      d={`M${at(d.x, d.y)} L${at(d.x + d.width, d.y)} L${at(d.x + d.width, wallEnd)} L${top} L${at(d.x, wallEnd)} Z`}
+                      fill="#BFE0F0"
+                      fillOpacity={0.22}
+                      strokeWidth={1.2}
+                    />
+                    <path d={`M${at(shape.cx, d.y)} L${top}`} strokeWidth={0.6} />
                   </g>
                 );
               })}

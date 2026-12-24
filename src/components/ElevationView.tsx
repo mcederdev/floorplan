@@ -9,12 +9,15 @@ import {
 import {
   FLOOR_SLAB_H,
   PLINTH_H,
+  DORMER_EAVE,
+  DORMER_NOSE,
   getBounds,
   getExteriorRuns,
   getBalconyRails,
   getChimney,
   getGlassPanels,
   getGlassPillars,
+  getDormerShape,
   getSkylightHeights,
   getVoidWindows,
   GLASS_WALL_H,
@@ -412,6 +415,44 @@ function buildFacade(project: HouseProject, side: WallSide) {
         stroke: '#6B7280',
         strokeWidth: 1.6,
       }),
+    });
+  }
+
+  // Dormers: the gable from the front, side wall and roof in profile from the sides
+  for (const d of project.dormers ?? []) {
+    const shape = getDormerShape(roof, project.roofType, d);
+    if (!shape || (horizontal && side !== d.facing)) continue;
+    const { cx, ridge, base, plate, roofAt, meets, panes } = shape;
+    const eaves = [d.x - DORMER_EAVE, d.x + d.width + DORMER_EAVE];
+    const nose = d.y + shape.dir * DORMER_NOSE;
+    parts.push({
+      near: horizontal ? nearness((main.minY + main.maxY) / 2) + 0.03 : nearness(side === 'east' ? d.x + d.width : d.x),
+      el: horizontal ? (
+        <g key={d.id}>
+          {poly('w', [[d.x, base], [d.x, plate], [cx, ridge], [d.x + d.width, plate], [d.x + d.width, base]], { fill: cladding, stroke: line, strokeWidth: 0.8 })}
+          {panes.map((p, i) => (
+            <g key={i}>{poly('g', p, { fill: GLASS, stroke: trim, strokeWidth: 2.4 })}</g>
+          ))}
+          {rect('m', cx - 0.015, cx + 0.015, panes[0][0][1], panes[0][2][1], { fill: trim })}
+          {poly(
+            'r',
+            [
+              [eaves[0], roofAt(eaves[0]) - 0.13],
+              [eaves[0], roofAt(eaves[0]) + 0.09],
+              [cx, ridge + 0.09],
+              [eaves[1], roofAt(eaves[1]) + 0.09],
+              [eaves[1], roofAt(eaves[1]) - 0.13],
+              [cx, ridge - 0.13],
+            ],
+            roofFill
+          )}
+        </g>
+      ) : (
+        <g key={d.id}>
+          {poly('w', [[d.y, base], [d.y, plate], [meets(plate), plate]], { fill: cladding, stroke: line, strokeWidth: 0.8 })}
+          {poly('r', [[nose, roofAt(eaves[0]) - 0.1], [nose, ridge + 0.09], [meets(ridge), ridge + 0.09], [meets(roofAt(eaves[0])), roofAt(eaves[0]) - 0.1]], roofFill)}
+        </g>
+      ),
     });
   }
 
