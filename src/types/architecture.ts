@@ -119,6 +119,11 @@ export type FurnishingKind =
   | 'table-saw'
   | 'timber-rack'
   | 'dust-extractor'
+  | 'storage-shelf'
+  | 'bicycle'
+  | 'tire-rack'
+  | 'lawn-mower'
+  | 'garden-tools'
   | 'hedge'
   | 'birch'
   | 'pine'
@@ -329,6 +334,10 @@ export interface GardenArea {
   /** Carport: depth of the closed room at the back, and what it is called */
   storage?: number;
   storageLabel?: string;
+  /** Carport: width of a storeroom beside the workshop, along the closed long side */
+  storeroom?: number;
+  /** Carport: width of a closed garage in place of the parking along the closed long side */
+  garage?: number;
 }
 
 /** Child-safe glass fence: a straight line, so either `width` or `depth` is 0 */

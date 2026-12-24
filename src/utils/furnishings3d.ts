@@ -1000,7 +1000,12 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     case 'table-saw':
     case 'timber-rack':
     case 'dust-extractor':
-      addWorkshopPiece(p, item.kind, w, d);
+    case 'storage-shelf':
+    case 'bicycle':
+    case 'tire-rack':
+    case 'lawn-mower':
+    case 'garden-tools':
+      addWorkshopPiece(p, item.kind, w, d, color);
       break;
     case 'car':
       addCar(p, w, d, color ?? '#D9DCDD');

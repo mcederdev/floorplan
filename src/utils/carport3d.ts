@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { GardenArea } from '../types/architecture';
-import { markDoor } from './doors3d';
-import { getDoorWidth, getStorageDepth } from './garden';
-import { mergePieces, noise, Piece } from './piece3d';
-import { getCarportDoorId } from './walk';
+import { getCarportLayout, getCarportSigns, type CarportWall } from './carport';
+import { markDoor, moveDoor } from './doors3d';
+import { getStorageDepth } from './garden';
+import { mergePieces, noise, Piece, type Vec3 } from './piece3d';
 
 export interface CarportMaterials {
   facade: THREE.Material;
@@ -31,132 +31,259 @@ export function addPaving(p: Piece, w: number, d: number): void {
 }
 
 const GLASS = '#A9C4D2';
+const PLYWOOD = '#D8C09A';
 
-/** Carport with a storeroom or workshop at the back, in the same panel as the house and with a green roof */
+/** Carport with a workshop, a storeroom and a garage, in the same panel as the house and with a green roof */
 export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterials): THREE.Group {
   const group = new THREE.Group();
+  // Everything that goes when the roofs are hidden
+  const cover = new THREE.Group();
+  cover.userData.roof = true;
   const { width: w, depth: d } = area;
+  const cx = area.x + w / 2;
+  const cz = area.y + d / 2;
   const back = getStorageDepth(area);
-  /** Towards the drive, and towards the side with slats */
-  const front = area.facing === 'north' ? -1 : 1;
-  const screen = area.screen === 'east' ? 1 : -1;
-  const solid = (material: THREE.Material, size: [number, number, number], x: number, y: number, z: number) => {
+  const { rooms, walls } = getCarportLayout(area);
+  const { screen, front } = getCarportSigns(area);
+  const solid = (
+    material: THREE.Material,
+    size: [number, number, number],
+    x: number,
+    y: number,
+    z: number,
+    target = group
+  ) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    target.add(mesh);
   };
   const p = new Piece();
+  const top = new Piece();
+  /** Middle and size of a room, measured from the middle of the building */
+  const local = (r: { x: number; y: number; width: number; depth: number }) => ({
+    x: r.x + r.width / 2 - cx,
+    z: r.y + r.depth / 2 - cz,
+    w: r.width,
+    d: r.depth,
+  });
 
   const parking = d - back;
   const parkingZ = front * (d / 2 - parking / 2);
   p.box('#B3B4B4', [w, 0.06, parking], [0, 0.02, parkingZ]);
-  if (back > 0) {
-    const z = front * (-d / 2 + back / 2);
-    p.box('#A3A5A6', [w - 0.06, 0.06, back - 0.06], [0, 0.03, z]);
-    const thick = 0.14;
-    const wallH = WALL_H - 0.05;
-    const wallY = 0.05 + wallH / 2;
-    const rear = -front * (d / 2 - thick / 2);
-    const windowW = Math.min(2.6, w * 0.5);
-    const [sill, head] = [1.05, 2.2];
-    const beside = (w - windowW) / 2;
-    /** Outer panel with plywood on the inside; `into` points into the room */
-    const wall = (size: [number, number, number], x: number, y: number, at: number, into: [number, number]) => {
-      solid(facade, size, x, y, at);
-      const inner: [number, number, number] = [into[0] ? 0.02 : size[0], size[1], into[1] ? 0.02 : size[2] - thick * 2 + 0.02];
-      p.box('#D8C09A', inner, [x + into[0] * (thick / 2 + 0.01), y, at + into[1] * (thick / 2 + 0.01)]);
-    };
-    wall([thick, wallH, back], screen * (w / 2 - thick / 2), wallY, z, [-screen, 0]);
-    // The wall towards the house has the door in it
-    const leaf = getDoorWidth(area) / 2;
-    const doorTop = 2.16;
-    const doorWall = -screen * (w / 2 - thick / 2);
-    for (const s of [-1, 1]) wall([thick, wallH, back / 2 - leaf], doorWall, wallY, z + (s * (back / 2 + leaf)) / 2, [screen, 0]);
-    solid(facade, [thick, WALL_H - doorTop, leaf * 2], doorWall, (WALL_H + doorTop) / 2, z);
-    p.box('#D8C09A', [0.02, WALL_H - doorTop, leaf * 2], [doorWall + screen * (thick / 2 + 0.01), (WALL_H + doorTop) / 2, z]);
-    wall([w - thick * 2, wallH, thick], 0, wallY, front * (-d / 2 + back - thick / 2), [0, -front]);
-    // Wide window over the workbench at the back
-    for (const s of [-1, 1]) wall([beside - thick, wallH, thick], s * (w / 2 - thick - (beside - thick) / 2), wallY, rear, [0, front]);
-    wall([windowW, sill - 0.05, thick], 0, (sill + 0.05) / 2, rear, [0, front]);
-    wall([windowW, WALL_H - head, thick], 0, (WALL_H + head) / 2, rear, [0, front]);
-    const high = head - sill;
-    for (const y of [sill + 0.03, head - 0.03]) p.box(STEEL, [windowW, 0.06, thick + 0.05], [0, y, rear]);
-    for (const k of [-0.5, -1 / 6, 1 / 6, 0.5]) {
-      p.box(STEEL, [0.05, high, thick + 0.05], [k * (windowW - 0.05), sill + high / 2, rear]);
+  if (back > 0) p.box('#A3A5A6', [w - 0.06, 0.06, back - 0.06], [0, 0.03, front * (-d / 2 + back / 2)]);
+
+  for (const wall of walls) buildWall(group, p, wall, area, facade, solid);
+
+  // Lamps along the ceiling of each room, and a rooflight over the workshop
+  for (const room of [rooms.workshop, rooms.storeroom, rooms.garage]) {
+    if (!room) continue;
+    const r = local(room);
+    for (const s of r.w > 2.4 ? [-1, 1] : [0]) {
+      top.box('#FFF3DC', [0.08, 0.03, r.d * 0.6], [r.x + s * r.w * 0.36, WALL_H - 0.02, r.z], 'glow');
     }
-    p.box(GLASS, [windowW, high, 0.02], [0, sill + high / 2, rear], 'glass');
-    // Rooflight in the middle of the room, and lamps along the ceiling
-    solid(trim, [1.4, 0.2, 1.4], 0, WALL_H + ROOF_H + 0.08, z);
-    p.box('#6F93A8', [1.24, 0.02, 1.24], [0, WALL_H + ROOF_H + 0.19, z], 'gloss');
-    p.box('#F4F9FC', [1.2, 0.02, 1.2], [0, WALL_H - 0.005, z], 'glow');
-    for (const s of [-1, 1]) p.box('#FFF3DC', [0.08, 0.03, back * 0.5], [s * w * 0.3, WALL_H - 0.02, z], 'glow');
-    // Double door towards the house, with a light above it. Wide enough for sheets in a workshop.
-    const side = -screen * (w / 2);
-    for (const s of [-1, 1]) {
-      p.box(STEEL, [thick + 0.05, doorTop - 0.04, 0.05], [doorWall, doorTop / 2 + 0.02, z + s * (leaf - 0.025)]);
-      const door = new Piece();
-      door.box(SLAT, [0.05, doorTop - 0.12, leaf - 0.06], [0, doorTop / 2 + 0.02, (-s * (leaf - 0.05)) / 2]);
-      for (const x of [-0.045, 0.045]) door.box(STEEL, [0.04, 0.3, 0.025], [x, 1.1, -s * (leaf - 0.13)], 'metal');
-      const hinged = mergePieces([{ piece: door, place: new THREE.Matrix4() }]);
-      hinged.position.set(side + screen * 0.03, 0, z + s * (leaf - 0.05));
-      markDoor(hinged, { id: getCarportDoorId(area.id), swing: s * screen * 1.7 });
-      group.add(hinged);
-    }
-    p.box(STEEL, [thick + 0.05, 0.05, leaf * 2], [doorWall, doorTop - 0.01, z]);
-    p.box(STEEL, [0.1, 0.07, 0.36], [side - screen * 0.05, 2.34, z], 'metal');
-    p.box('#FFE2AE', [0.07, 0.012, 0.3], [side - screen * 0.055, 2.3, z], 'glow');
-    // Charger between the cars
-    const wallZ = front * (-d / 2 + back);
-    p.box('#F1F2F2', [0.24, 0.38, 0.1], [0, 1.25, wallZ + front * 0.05], 'gloss');
-    p.box('#58C08A', [0.12, 0.014, 0.01], [0, 1.34, wallZ + front * 0.102], 'glow');
-    p.add(new THREE.TorusGeometry(0.13, 0.016, 6, 20), STEEL, [0, 0.95, wallZ + front * 0.05]);
+    if (room === rooms.garage) p.box('#8E9396', [r.w, 0.012, r.d], [r.x, 0.056, r.z], 'gloss');
+  }
+  if (rooms.workshop) {
+    const { x, z } = local(rooms.workshop);
+    solid(trim, [1.4, 0.2, 1.4], x, WALL_H + ROOF_H + 0.08, z, cover);
+    top.box('#6F93A8', [1.24, 0.02, 1.24], [x, WALL_H + ROOF_H + 0.19, z], 'gloss');
+    top.box('#F4F9FC', [1.2, 0.02, 1.2], [x, WALL_H - 0.005, z], 'glow');
   }
 
-  // Slats on one long side, posts and beams around the rest
-  const slats = Math.round(parking / 0.13);
-  for (let i = 0; i < slats; i++) {
-    p.box(SLAT, [0.07, WALL_H - 0.12, 0.05], [screen * (w / 2 - 0.05), WALL_H / 2 + 0.04, parkingZ + ((i + 0.5) / slats - 0.5) * (parking - POST * 2)]);
+  // Charger on the wall in front of the open parking, and one inside the garage
+  const bay = local(rooms.bay);
+  if (back > 0) {
+    const spots = [{ x: bay.x, z: front * (-d / 2 + back) }];
+    if (rooms.garage) {
+      const r = local(rooms.garage);
+      spots.push({ x: r.x + screen * (r.w / 2 - 0.25), z: r.z - (front * r.d) / 2 + front * 0.02 });
+    }
+    for (const { x, z } of spots) {
+      p.box('#F1F2F2', [0.24, 0.38, 0.1], [x, 1.25, z + front * 0.05], 'gloss');
+      p.box('#58C08A', [0.12, 0.014, 0.01], [x, 1.34, z + front * 0.102], 'glow');
+      p.add(new THREE.TorusGeometry(0.13, 0.016, 6, 20), STEEL, [x, 0.95, z + front * 0.05]);
+    }
   }
+
+  // Slats on the long side unless there is a garage, posts and beams around the rest
   const frontZ = front * (d / 2 - POST / 2);
-  for (const [x, z] of [
-    [screen * (w / 2 - POST / 2), frontZ],
+  const posts = [
     [-screen * (w / 2 - POST / 2), frontZ],
     [-screen * (w / 2 - POST / 2), parkingZ],
-  ]) {
-    solid(trim, [POST, WALL_H, POST], x, WALL_H / 2, z);
+  ];
+  if (!rooms.garage) {
+    const slats = Math.round(parking / 0.13);
+    for (let i = 0; i < slats; i++) {
+      p.box(SLAT, [0.07, WALL_H - 0.12, 0.05], [screen * (w / 2 - 0.05), WALL_H / 2 + 0.04, parkingZ + ((i + 0.5) / slats - 0.5) * (parking - POST * 2)]);
+    }
+    posts.push([screen * (w / 2 - POST / 2), frontZ]);
   }
+  for (const [x, z] of posts) solid(trim, [POST, WALL_H, POST], x, WALL_H / 2, z);
 
   const roofW = w + OVERHANG * 2;
   const roofD = d + OVERHANG * 2;
   const roofY = WALL_H + ROOF_H / 2;
   for (const s of [-1, 1]) {
-    solid(trim, [roofW, ROOF_H, 0.06], 0, roofY, s * (roofD / 2 - 0.03));
-    solid(trim, [0.06, ROOF_H, roofD - 0.12], s * (roofW / 2 - 0.03), roofY, 0);
+    solid(trim, [roofW, ROOF_H, 0.06], 0, roofY, s * (roofD / 2 - 0.03), cover);
+    solid(trim, [0.06, ROOF_H, roofD - 0.12], s * (roofW / 2 - 0.03), roofY, 0, cover);
   }
   // Timber ceiling with recessed lights
+  top.box('#6E5236', [roofW - 0.12, 0.02, roofD - 0.12], [0, WALL_H + 0.05, 0]);
   const boards = Math.round((roofW - 0.12) / 0.16);
   for (let i = 0; i < boards; i++) {
     const width = (roofW - 0.12) / boards;
-    p.box(['#C39A6B', '#BA9062', '#CAA274'][i % 3], [width - 0.008, 0.03, roofD - 0.12], [-roofW / 2 + 0.06 + width * (i + 0.5), WALL_H + 0.02, 0]);
+    top.box(['#C39A6B', '#BA9062', '#CAA274'][i % 3], [width - 0.008, 0.03, roofD - 0.12], [-roofW / 2 + 0.06 + width * (i + 0.5), WALL_H + 0.02, 0]);
   }
   for (const x of [-0.25, 0.25]) {
     for (const z of [-0.28, 0.28]) {
-      p.tube('#FFE9C4', 0.06, 0.06, 0.012, [x * w, WALL_H, parkingZ + z * parking], 'glow');
+      top.tube('#FFE9C4', 0.06, 0.06, 0.012, [bay.x + x * bay.w, WALL_H, parkingZ + z * parking], 'glow');
     }
   }
   // Sedum, seen from the bedrooms upstairs
-  const top = WALL_H + ROOF_H - 0.06;
-  p.box('#69743F', [roofW - 0.12, 0.08, roofD - 0.12], [0, top - 0.03, 0]);
+  const sedum = WALL_H + ROOF_H - 0.06;
+  top.box('#69743F', [roofW - 0.12, 0.08, roofD - 0.12], [0, sedum - 0.03, 0]);
   for (let i = 0; i < roofW * roofD * 9; i++) {
     const tone = ['#7D8A48', '#93994F', '#6C7C42', '#A8804F', '#B06A5B', '#879553'][Math.floor(noise(i, 4) * 6)];
     const size = 0.1 + noise(i, 3) * 0.13;
-    p.speck(tone, size, [(noise(i, 1) - 0.5) * (roofW - 0.4), top + 0.01, (noise(i, 2) - 0.5) * (roofD - 0.4)], [1, 0.32, 1]);
+    top.speck(tone, size, [(noise(i, 1) - 0.5) * (roofW - 0.4), sedum + 0.01, (noise(i, 2) - 0.5) * (roofD - 0.4)], [1, 0.32, 1]);
   }
   group.add(mergePieces([{ piece: p, place: new THREE.Matrix4() }]));
-  group.position.set(area.x + w / 2, 0, area.y + d / 2);
+  cover.add(mergePieces([{ piece: top, place: new THREE.Matrix4() }]));
+  group.add(cover);
+  group.position.set(cx, 0, cz);
   return group;
+}
+
+type AddSolid = (material: THREE.Material, size: [number, number, number], x: number, y: number, z: number) => void;
+
+/** One wall with its windows and doors, clad outside and lined with plywood inside */
+function buildWall(group: THREE.Group, p: Piece, wall: CarportWall, area: GardenArea, facade: THREE.Material, solid: AddSolid) {
+  const { across, thick, outside, openings } = wall;
+  const { screen, front } = getCarportSigns(area);
+  const [alongMid, overMid] = across
+    ? [area.x + area.width / 2, area.y + area.depth / 2]
+    : [area.y + area.depth / 2, area.x + area.width / 2];
+  const line = wall.line - overMid;
+  const place = (along: number, y: number, over: number): Vec3 => (across ? [along, y, over] : [over, y, along]);
+  const size = (long: number, high: number, deep: number): Vec3 => (across ? [long, high, deep] : [deep, high, long]);
+  /** Part of the wall between two points along it and two heights */
+  const part = (from: number, to: number, y0: number, y1: number) => {
+    if (to - from < 0.02 || y1 - y0 < 0.02) return;
+    const mid = (from + to) / 2 - alongMid;
+    const y = (y0 + y1) / 2;
+    if (outside === 0) {
+      p.box(PLYWOOD, size(to - from, y1 - y0, thick), place(mid, y, line));
+      return;
+    }
+    solid(facade, size(to - from, y1 - y0, thick), ...place(mid, y, line));
+    // Ends just short of the corners, where it would show from outside
+    const start = from === wall.from ? from + 0.02 : from;
+    const end = to === wall.to ? to - 0.02 : to;
+    p.box(PLYWOOD, size(end - start, y1 - y0, 0.02), place((start + end) / 2 - alongMid, y, line - outside * (thick / 2 + 0.01)));
+  };
+  let cur = wall.from;
+  for (const o of openings) {
+    part(cur, o.from, 0.05, WALL_H);
+    part(o.from, o.to, 0.05, o.sill);
+    part(o.from, o.to, o.head, WALL_H);
+    cur = o.to;
+  }
+  part(cur, wall.to, 0.05, WALL_H);
+
+  // The back wall of the garage is indoors on both sides
+  const { garage } = getCarportLayout(area).rooms;
+  if (garage && across && outside === front && Math.abs(wall.line - (front > 0 ? garage.y : garage.y + garage.depth)) < 0.2) {
+    const at = line + outside * (thick / 2 + 0.01);
+    let from = garage.x;
+    for (const o of [...openings, { from: garage.x + garage.width, to: 0, head: WALL_H }]) {
+      if (o.from > from) p.box(PLYWOOD, size(o.from - from, WALL_H - 0.05, 0.02), place((from + o.from) / 2 - alongMid, WALL_H / 2 + 0.02, at));
+      if (o.head < WALL_H) p.box(PLYWOOD, size(o.to - o.from, WALL_H - o.head, 0.02), place((o.from + o.to) / 2 - alongMid, (WALL_H + o.head) / 2, at));
+      from = o.to;
+    }
+  }
+
+  for (const o of openings) {
+    const mid = (o.from + o.to) / 2 - alongMid;
+    const long = o.to - o.from;
+    const deep = thick + 0.05;
+    const high = o.head - o.sill;
+    // Frame
+    for (const s of [-1, 1]) p.box(STEEL, size(0.05, high, deep), place(mid + s * (long / 2 - 0.025), o.sill + high / 2, line));
+    p.box(STEEL, size(long, 0.05, deep), place(mid, o.head - 0.01, line));
+    const hang = (piece: Piece) => mergePieces([{ piece, place: new THREE.Matrix4() }]);
+    if (o.kind === 'window') {
+      p.box(STEEL, size(long, 0.06, deep), place(mid, o.sill + 0.03, line));
+      for (const k of [-1 / 6, 1 / 6]) p.box(STEEL, size(0.05, high, deep), place(mid + k * long, o.sill + high / 2, line));
+      p.box(GLASS, size(long, high, 0.02), place(mid, o.sill + high / 2, line), 'glass');
+    } else if (o.kind === 'double-door') {
+      // Wide enough for sheets, with a light above it
+      const leaf = long / 2;
+      const face = line + outside * (thick / 2);
+      for (const s of [-1, 1]) {
+        const door = new Piece();
+        door.box(SLAT, [0.05, o.head - 0.12, leaf - 0.06], [0, o.head / 2 + 0.02, (-s * (leaf - 0.05)) / 2]);
+        for (const x of [-0.045, 0.045]) door.box(STEEL, [0.04, 0.3, 0.025], [x, 1.1, -s * (leaf - 0.13)], 'metal');
+        const hinged = hang(door);
+        hinged.position.set(face - outside * 0.03, 0, mid + s * (leaf - 0.05));
+        markDoor(hinged, { id: o.id!, swing: s * screen * 1.7 });
+        group.add(hinged);
+      }
+      p.box(STEEL, size(0.36, 0.07, 0.1), place(mid, 2.34, face + outside * 0.05), 'metal');
+      p.box('#FFE2AE', size(0.3, 0.012, 0.07), place(mid, 2.3, face + outside * 0.055), 'glow');
+    } else if (o.kind === 'door') {
+      // Hinged at the end next to the garage wall, opens into the garage
+      const door = new Piece();
+      const leaf = long - 0.1;
+      door.box('#E7E3DA', [leaf, o.head - 0.1, 0.045], [(screen * leaf) / 2, o.head / 2 + 0.01, 0]);
+      for (const z of [-0.05, 0.05]) door.box(STEEL, [0.13, 0.02, 0.03], [screen * (leaf - 0.1), 1.05, z], 'metal');
+      const hinged = hang(door);
+      hinged.position.set(mid - (screen * leaf) / 2, 0, line + front * (thick / 2));
+      markDoor(hinged, { id: o.id!, swing: -front * screen * 1.5 });
+      group.add(hinged);
+    } else if (o.kind === 'slide') {
+      // Hangs on a rail on the workshop side
+      const away = -screen * (thick / 2 + 0.05);
+      const door = new Piece();
+      door.box(SLAT, [long + 0.06, o.head - 0.03, 0.04], [0, o.head / 2 + 0.04, 0]);
+      for (const y of [0.35, 1.75]) door.box('#8A6440', [long + 0.06, 0.12, 0.052], [0, y, 0]);
+      door.box(STEEL, [0.025, 0.3, 0.09], [front * (long / 2 - 0.08), 1.1, 0], 'metal');
+      for (const x of [-0.3, 0.3]) door.box(STEEL, [0.04, 0.2, 0.05], [x, o.head + 0.06, 0], 'metal');
+      const panel = hang(door);
+      markDoor(panel, { id: o.id!, slide: -front * (long + 0.04) });
+      const track = new THREE.Group();
+      track.rotation.y = -Math.PI / 2;
+      track.position.set(line + away, 0, mid);
+      track.add(panel);
+      group.add(track);
+      p.box(STEEL, size(long * 2 + 0.2, 0.04, 0.02), place(mid - front * (long / 2), o.head + 0.13, line + away), 'metal');
+    } else {
+      // Sectional door that runs up under the ceiling, with a row of glass at eye level
+      const port = new THREE.Group();
+      const count = 5;
+      const h = o.head / count;
+      for (let i = 0; i < count; i++) {
+        const panel = new Piece();
+        if (i === 3) {
+          panel.box(STEEL, [long - 0.1, h + 0.004, 0.03], [0, 0, 0]);
+          for (const k of [-0.375, -0.125, 0.125, 0.375]) {
+            panel.box('#BFD6E2', [(long - 0.1) / 4 - 0.1, h - 0.12, 0.04], [k * (long - 0.1), 0, 0], 'gloss');
+          }
+        } else {
+          panel.box('#3A3F45', [long - 0.1, h + 0.004, 0.045], [0, 0, 0]);
+          panel.box('#2F3439', [long - 0.1, 0.012, 0.05], [0, 0, 0]);
+        }
+        const mesh = hang(panel);
+        mesh.userData.y = h * (i + 0.5) + 0.03;
+        port.add(mesh);
+      }
+      port.position.set(mid, 0, line - outside * 0.02);
+      markDoor(port, { id: o.id!, lift: o.head, inward: -outside });
+      moveDoor(port, 0);
+      group.add(port);
+    }
+  }
 }
 
 /** A shape seen from the side (length, height), pulled out over the width of the car */
