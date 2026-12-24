@@ -271,7 +271,11 @@ export function getDoorPocket(room: Room, op: Opening) {
 }
 
 /** A pocket door in a mirrored wall slides the other way */
-const flipPocket = (o: Opening) => (o.pocket ? { pocket: o.pocket === 'start' ? ('end' as const) : ('start' as const) } : {});
+const flipEnd = (end: 'start' | 'end') => (end === 'start' ? ('end' as const) : ('start' as const));
+const flipPocket = (o: Opening) => ({
+  ...(o.pocket && { pocket: flipEnd(o.pocket) }),
+  ...(o.cover === 'slats' && { coverStack: flipEnd(o.coverStack ?? 'end') }),
+});
 
 /**
  * Plan outlines (world meters) of a corner stove: a pentagon with two sides along the

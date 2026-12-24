@@ -3,6 +3,7 @@ import { buildFences } from './fence3d';
 import type { Garden, GardenArea } from '../types/architecture';
 import { getFurnishings, type PlacedFurnishing } from './furnishings';
 import { buildFurnishings } from './furnishings3d';
+import { GARDEN_LEVEL } from './things';
 import { addPaving, buildCarport, type CarportMaterials } from './carport3d';
 import { getBedPlants, isPoolInDeck } from './garden';
 import type { PlanRect } from './geometry';
@@ -332,7 +333,7 @@ export function buildGarden(
     if (isTree(f.kind)) group.add(buildTree(f.kind, f.x, f.y, f.width, false));
     else items.push(f);
   }
-  group.add(buildFurnishings(items.filter(onDeck), deckHeight, 2.7));
-  group.add(buildFurnishings(items.filter((f) => !onDeck(f)), 0, 2.7));
+  group.add(buildFurnishings(items.filter(onDeck), deckHeight, 2.7, GARDEN_LEVEL));
+  group.add(buildFurnishings(items.filter((f) => !onDeck(f)), 0, 2.7, GARDEN_LEVEL));
   return group;
 }

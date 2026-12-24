@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   forwardRef,
@@ -93,21 +94,26 @@ import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { buildTerraceStairs } from '../utils/terraceStairs3d';
 import { buildAwning, buildGlassShade, createScreenMaterial } from '../utils/shading3d';
 import { buildStairs } from '../utils/stairs3d';
-import { getDoorId, markDoor, moveDoor } from '../utils/doors3d';
+import { getDoorId, getDoorStart, markDoor, moveDoor } from '../utils/doors3d';
+import { getCovers } from '../utils/covers';
+import { buildCover } from '../utils/covers3d';
+import { collectLamps, receiveLampLight, shineLamps, type Lamp } from '../utils/roomLight';
+import { getNextValue, getRoomLevel, getStateOf, isThingId, type Thing } from '../utils/things';
 import {
   buildWalkMap,
   getSlidingHalf,
   getStandpoint,
   GLASS_DOOR,
-  isInDoorway,
+  isInTheWay,
   type Block,
   type WalkDoor,
   type WalkMap,
   type WalkPlace,
+  type WalkThing,
 } from '../utils/walk';
 import { loadLook, saveLook } from '../utils/lookSettings';
 import { WalkControls } from '../utils/walkControls';
-import { WalkOverlay } from './WalkOverlay';
+import { WalkOverlay, type HouseSwitches } from './WalkOverlay';
 import { applyMetricUv, buildDormer, buildGableRoof, buildSkylight, buildWallToRoof } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
@@ -128,6 +134,8 @@ interface HouseViewer3DProps {
   project: HouseProject;
   onChangeFacade: (facade: FacadeMaterial) => void;
   onChangeRoof: (roofType: RoofType) => void;
+  /** Called when someone starts or stops walking around in the house */
+  onWalk?: (walking: boolean) => void;
 }
 
 const SUN_CONFIG: Record<
@@ -231,6 +239,7 @@ function disposeGroup(group: THREE.Group) {
       if (!m) continue;
       const std = m as THREE.MeshStandardMaterial;
       std.map?.dispose?.();
+      std.emissiveMap?.dispose?.();
       std.dispose();
     }
   });
@@ -358,7 +367,7 @@ const _camTargetPos = new THREE.Vector3();
 const _camTargetLook = new THREE.Vector3();
 
 export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>(
-  function HouseViewer3D({ project, onChangeFacade, onChangeRoof }, ref) {
+  function HouseViewer3D({ project, onChangeFacade, onChangeRoof, onWalk }, ref) {
     const mountRef = useRef<HTMLDivElement | null>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
@@ -397,6 +406,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [walkMap, setWalkMap] = useState<WalkMap | null>(null);
     const [walkPlace, setWalkPlace] = useState<WalkPlace | undefined>();
     const [walkDoor, setWalkDoor] = useState<{ door: WalkDoor; open: boolean } | undefined>();
+    /** What someone who walks around looks at, and which state it is in or on its way to */
+    const [walkThing, setWalkThing] = useState<{ thing: WalkThing; value: number } | undefined>();
     const [look, setLook] = useState(loadLook);
     const [walkHint, setWalkHint] = useState(true);
     const walkRef = useRef<WalkControls | null>(null);
@@ -410,6 +421,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [innerDoorsOpen, setInnerDoorsOpen] = useState(false);
     /** Every door that can be opened, with its leaves. 0 is closed, 1 is open. */
     const doorsRef = useRef(new Map<string, { target: number; current: number; leaves: THREE.Object3D[] }>());
+    /** Every light in the drawn house */
+    const lampsRef = useRef<Lamp[]>([]);
+    // What the switches for the whole house were last set to
+    const [allLamps, setAllLamps] = useState(false);
+    const [allCovers, setAllCovers] = useState(false);
     const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
@@ -649,6 +665,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             scene.fog.far = scene.fog.near + 73;
           }
           clearView(houseGroup, camera.position, controls.target);
+          const levelOf = (id: string) => doorsRef.current.get(id)?.current ?? 0;
+          shineLamps(lampsRef.current, levelOf, camera.position);
+          // Seen from outside, the windows shine with the lamps behind them
+          const share = lampsRef.current.reduce((sum, l) => sum + levelOf(l.id), 0) / (lampsRef.current.length || 1);
+          for (const m of windowGlowMatsRef.current) {
+            m.emissiveIntensity = glowRef.current * (m.name === POOL_WATER ? 1 : walkRef.current ? 0 : share);
+          }
           renderer.render(scene, camera);
 
           const done = () => {
@@ -949,7 +972,15 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         // Shelves that go up to the ceiling follow the open roof on the top storey
         const isOpen = (f: PlacedFurnishing) => f.kind === 'library' && rooms[0].floor === topFloor && project.roofType === 'gable';
         const standard = placed.filter((f) => !isOpen(f));
-        if (standard.length > 0) target.add(buildFurnishings(standard, baseY + 0.027, ceilingH - 0.03));
+        // Lamps under a sloping roof hang from it
+        const underRoof =
+          rooms[0]?.floor === topFloor && project.roofType === 'gable'
+            ? (f: PlacedFurnishing) =>
+                Math.max(ceilingH, getRoofHeightAt(getRoofModel(project), 'gable', f.x, f.y) - 0.17 - baseY - 0.027)
+            : undefined;
+        if (standard.length > 0) {
+          target.add(buildFurnishings(standard, baseY + 0.027, ceilingH - 0.03, getRoomLevel(rooms[0].floor), underRoof));
+        }
         for (const f of placed.filter(isOpen)) {
           const model = getRoofModel(project);
           const { w, d } = getFootprint(f);
@@ -2077,7 +2108,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         deck.receiveShadow = true;
         houseGroup.add(deck);
         const outdoor = getFurnishings(t);
-        if (outdoor.length > 0) houseGroup.add(buildFurnishings(outdoor, deckBaseY + deckH, ceilingH));
+        if (outdoor.length > 0) houseGroup.add(buildFurnishings(outdoor, deckBaseY + deckH, ceilingH, t.id));
 
         if (isUpper) {
           // Modelled with the house to the south, then turned around if the house is to the north
@@ -3286,6 +3317,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         houseGroup.add(chair);
       }
 
+      for (const cover of getCovers(project)) {
+        if (storyFilter !== 'all' && storyFilter !== cover.floor) continue;
+        houseGroup.add(buildCover(cover, floorBase(cover.floor), trimMat));
+      }
+
       // Applied before the meshes are drawn, so planks keep their real width everywhere
       const metricUv = new Map<THREE.Material, number>([
         [extWallMat, project.facadeMaterial === 'plaster' ? 6 : 4.9],
@@ -3307,12 +3343,18 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       houseGroup.traverse((o) => {
         const id = getDoorId(o);
         if (!id) return;
-        const door = doors.get(id) ?? { ...(doorsRef.current.get(id) ?? { target: 0, current: 0 }), leaves: [] };
+        const door = doors.get(id) ?? { ...(doorsRef.current.get(id) ?? { target: getDoorStart(o), current: getDoorStart(o) }), leaves: [] };
         door.leaves.push(o);
         doors.set(id, door);
         moveDoor(o, door.current);
       });
+      // What is not drawn right now keeps its state until it is
+      for (const [id, door] of doorsRef.current) if (!doors.has(id)) doors.set(id, { ...door, leaves: [] });
       doorsRef.current = doors;
+
+      lampsRef.current = collectLamps(houseGroup, project);
+      receiveLampLight(houseGroup);
+      if (groundRef.current) receiveLampLight(groundRef.current);
 
       shadesRef.current = [];
       houseGroup.traverse((o) => {
@@ -3381,9 +3423,6 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       hemi.groundColor.setHex(cfg.hemiGround);
       hemi.intensity = cfg.hemiIntensity;
       scene.environmentIntensity = cfg.reflections;
-      for (const m of windowGlowMatsRef.current) {
-        m.emissiveIntensity = cfg.interiorGlow;
-      }
       glowRef.current = cfg.interiorGlow;
       requestRenderRef.current();
     }, [sunPreset, study]);
@@ -3405,7 +3444,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const pocket = new Set(
         project.rooms.flatMap((r) => r.openings.filter((o) => o.type === 'pocket-door').map((o) => o.id))
       );
-      for (const [id, door] of doorsRef.current) door.target = innerDoorsOpen && pocket.has(id) ? 1 : 0;
+      for (const [id, door] of doorsRef.current) if (!isThingId(id)) door.target = innerDoorsOpen && pocket.has(id) ? 1 : 0;
       requestRenderRef.current();
     }
 
@@ -3415,6 +3454,34 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       glassTargetRef.current = glassPct / 100;
       requestRenderRef.current();
     }, [glassPct]);
+
+    const things = useMemo(() => buildWalkMap(project).things, [project]);
+    const hasLamps = things.some((t) => t.thing.group === 'lamp');
+    const hasCovers = things.some((t) => t.thing.group === 'cover');
+
+    /** Turns on all lamps or draws all blinds, or the other way round */
+    function switchAll(group: NonNullable<Thing['group']>, on: boolean) {
+      for (const t of things) {
+        const state = t.thing.group === group && doorsRef.current.get(t.id);
+        if (state) state.target = on ? 1 : 0;
+      }
+      (group === 'lamp' ? setAllLamps : setAllCovers)(on);
+      setWalkThing((w) => (w?.thing.thing.group === group ? { ...w, value: on ? 1 : 0 } : w));
+      requestRenderRef.current();
+    }
+
+    /** The lamps come on by themselves in the evening */
+    function changeSun(preset: SunPreset) {
+      setStudy(null);
+      if ((preset === 'dusk') !== (sunPreset === 'dusk')) switchAll('lamp', preset === 'dusk');
+      setSunPreset(preset);
+    }
+
+    function changeHouse({ dusk, lamps, covers }: Partial<HouseSwitches>) {
+      if (dusk !== undefined) changeSun(dusk ? 'dusk' : 'noon');
+      if (lamps !== undefined) switchAll('lamp', lamps);
+      if (covers !== undefined) switchAll('cover', covers);
+    }
 
     const livingRoom = project.rooms.find((r) => r.floor === 1 && r.type === 'living');
     const mediaWall = project.mediaWalls?.find((m) => m.floor === 1);
@@ -3584,14 +3651,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         ];
 
     const isDoorOpen = (id: string) =>
-      id === GLASS_DOOR ? glassCurrentRef.current > 0.85 : (doorsRef.current.get(id)?.current ?? 1) > 0.7;
+      id === GLASS_DOOR ? glassCurrentRef.current > 0.85 : (doorsRef.current.get(id)?.current ?? 1) > (isThingId(id) ? 0.2 : 0.7);
 
     /** Opens or shuts a door for whoever walks around, unless they stand in the way */
     function operateDoor(door: WalkDoor) {
       const state = doorsRef.current.get(door.id);
       const glass = door.id === GLASS_DOOR;
       const open = glass ? glassTargetRef.current < 0.5 : state?.target !== 1;
-      if (!open && walkMap && walkRef.current && isInDoorway(walkMap, walkRef.current.position, door.id)) return;
+      if (!open && walkMap && walkRef.current && isInTheWay(walkMap, walkRef.current.position, door.id)) return;
       if (glass) setGlassPct(open ? 100 : 0);
       else if (state) state.target = open ? 1 : 0;
       setWalkDoor((d) => (d?.door.id === door.id ? { door: d.door, open } : d));
@@ -3600,6 +3667,25 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     }
     const operateDoorRef = useRef(operateDoor);
     operateDoorRef.current = operateDoor;
+
+    /** Goes on to the next state of a lamp, a blind or whatever it is */
+    function operateThing(thing: WalkThing) {
+      const state = doorsRef.current.get(thing.id);
+      if (!state) return;
+      const value = getNextValue(thing.thing, state.target);
+      if (value && walkMap && walkRef.current && isInTheWay(walkMap, walkRef.current.position, thing.id)) return;
+      state.target = value;
+      setWalkThing((w) => (w?.thing.id === thing.id ? { thing, value } : w));
+      setWalkHint(false);
+      requestRenderRef.current();
+    }
+    const operateThingRef = useRef(operateThing);
+    operateThingRef.current = operateThing;
+
+    useEffect(() => {
+      onWalk?.(walking);
+      return () => onWalk?.(false);
+    }, [walking, onWalk]);
 
     function startWalk() {
       setStudy(null);
@@ -3628,8 +3714,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const walk = new WalkControls(map, camera, renderer.domElement, {
         isOpen: isDoorOpen,
         onDoor: (door) => operateDoorRef.current(door),
-        onSight: (place, door) => {
+        onThing: (thing) => operateThingRef.current(thing),
+        onSight: (place, door, thing) => {
           setWalkPlace(place);
+          setWalkThing(thing && { thing, value: doorsRef.current.get(thing.id)?.target ?? 0 });
           setWalkDoor(
             door && {
               door,
@@ -3650,6 +3738,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         setWalkMap(null);
         setWalkPlace(undefined);
         setWalkDoor(undefined);
+        setWalkThing(undefined);
         controls.enabled = true;
         camera.position.copy(before.position);
         controls.target.copy(before.target);
@@ -3686,6 +3775,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 open: walkDoor.open,
               }
             }
+            thing={
+              walkThing && {
+                action: walkThing.thing.thing.actions[getStateOf(walkThing.thing.thing, walkThing.value)],
+                kind: walkThing.thing.thing.group,
+              }
+            }
+            house={{ dusk: sunPreset === 'dusk', lamps: allLamps, covers: allCovers }}
+            hasCovers={hasCovers}
+            onHouse={changeHouse}
+            onThing={() => walkThing && operateThing(walkThing.thing)}
             showHint={walkHint}
             look={look}
             onLook={(next) => {
@@ -3807,6 +3906,29 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               ))}
             </div>
           )}
+
+          {(
+            [
+              ...(hasLamps ? [['lamp', 'Lampor', 'Släckta', 'Tända', allLamps]] : []),
+              ...(hasCovers ? [['cover', 'Gardiner', 'Uppe', 'Nere', allCovers]] : []),
+            ] as ['lamp' | 'cover', string, string, string, boolean][]
+          ).map(([group, label, off, on, state]) => (
+            <div key={group} className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
+              <span className="pl-2 pr-1 text-[11px] font-medium text-[#555B66] whitespace-nowrap">{label}</span>
+              {[false, true].map((value) => (
+                <button
+                  key={String(value)}
+                  onClick={() => switchAll(group, value)}
+                  aria-pressed={state === value}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer transition-colors ${
+                    state === value ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                  }`}
+                >
+                  {value ? on : off}
+                </button>
+              ))}
+            </div>
+          ))}
 
           {hasShading && (
             <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
@@ -4000,10 +4122,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   {(Object.keys(SUN_CONFIG) as SunPreset[]).map((sp) => (
                     <button
                       key={sp}
-                      onClick={() => {
-                        setStudy(null);
-                        setSunPreset(sp);
-                      }}
+                      onClick={() => changeSun(sp)}
                       className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap cursor-pointer transition-colors ${
                         !study && sunPreset === sp
                           ? 'bg-[#17191D] text-white'

@@ -17,6 +17,7 @@ import {
   getPocketSpan,
   getPorch,
   getRailingSpan,
+  getScreenSize,
   getShellRooms,
   getStairwell,
   getStairwellWalls,
@@ -31,7 +32,9 @@ import {
   WALL_THICK,
   type PlanRect,
 } from './geometry';
+import { getCovers } from './covers';
 import { getStairLayout } from './stairs';
+import { GARDEN_LEVEL, getNamedThingId, getRoomLevel, getThingId, getThings, SOFA_BED_REACH, type Thing } from './things';
 import { getBalconyHeight, getJacuzzi, getTerraceStairs } from './terraceStairs';
 
 /** Height of the eyes above the floor */
@@ -57,6 +60,8 @@ export interface Block {
   z1: number;
   /** Set on closed doors: the way is free once the door is open */
   door?: string;
+  /** Only in the way while this thing is on, like a sofa bed that is unfolded */
+  only?: string;
 }
 
 /** Something to stand on */
@@ -82,6 +87,13 @@ export interface WalkDoor {
   z1: number;
 }
 
+/** Something else to operate: a lamp, a blind, an oven door */
+export interface WalkThing extends Omit<WalkDoor, 'kind'> {
+  thing: Thing;
+  /** What can be tapped before it is in use, when that is not all of it */
+  idle?: Pick<WalkDoor, 'x0' | 'x1' | 'y0' | 'y1' | 'z0' | 'z1'>;
+}
+
 export interface WalkPlace {
   id: string;
   label: string;
@@ -94,6 +106,7 @@ export interface WalkMap {
   blocks: Block[];
   surfaces: Surface[];
   doors: WalkDoor[];
+  things: WalkThing[];
   places: WalkPlace[];
   start: Walker & { yaw: number };
 }
@@ -174,6 +187,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
   const blocks: Block[] = [];
   const surfaces: Surface[] = [];
   const doors: WalkDoor[] = [];
+  const things: WalkThing[] = [];
   const upper = upperFloor(project);
   const deckH = getDeckHeight(project);
   const stairwells = (project.staircases ?? []).map(getStairwell);
@@ -193,6 +207,28 @@ export function buildWalkMap(project: HouseProject): WalkMap {
   const addDoor = (id: string, kind: WalkDoor['kind'], at: ReturnType<typeof strip>) => {
     doors.push({ id, kind, ...at });
     blocks.push({ ...at, door: id });
+  };
+  const addThings = (f: PlacedFurnishing, z: number, level: string) => {
+    for (const thing of getThings(f, project.ceilingHeight - 0.03)) {
+      const { w, d } = getFootprint({ width: thing.width ?? f.width, depth: thing.depth ?? f.depth, facing: f.facing });
+      const id = getThingId(level, f, thing.key);
+      things.push({
+        id,
+        thing,
+        x0: f.x - w / 2,
+        x1: f.x + w / 2,
+        y0: f.y - d / 2,
+        y1: f.y + d / 2,
+        z0: z + thing.z0,
+        z1: z + thing.z1,
+      });
+      if (f.kind !== 'sofa-bed') continue;
+      const n = SIDE_NORMAL[f.facing];
+      const out = f.depth / 2 + SOFA_BED_REACH / 2;
+      const bed = getFootprint({ width: f.width, depth: SOFA_BED_REACH, facing: f.facing });
+      const [x, y] = [f.x + n.x * out, f.y + n.y * out];
+      blocks.push({ x0: x - bed.w / 2, x1: x + bed.w / 2, y0: y - bed.d / 2, y1: y + bed.d / 2, z0: z, z1: z + 0.7, only: id });
+    }
   };
   /** Railing that may slope: heights are those of the feet beside it */
   const addRail = (a: number[], b: number[], height: number) => {
@@ -221,6 +257,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
       for (const part of floor === 2 ? subtractRects(room, stairwells) : [room]) addFloor(part, base, floor === 1 ? base : FLOOR_SLAB_H);
       for (const f of getFurnishings(room)) {
         const block = getFurnitureBlock(f, base);
+        addThings(f, base, getRoomLevel(floor));
         if (f.kind === 'library') blocks.push(getLadderBlock(f, base));
         if (block) blocks.push(block);
       }
@@ -303,6 +340,13 @@ export function buildWalkMap(project: HouseProject): WalkMap {
     blocks.push(strip(true, p.x, p.x + p.width, p.y + ((p.facing === 'north' ? 1 : -1) * p.depth) / 2, p.depth, 0, upper));
   }
 
+  // Blinds. Slats leave the glass free to tap until they are drawn across it.
+  for (const c of getCovers(project)) {
+    const base = c.floor === 1 ? PLINTH_H : upper;
+    const at = (from: number, to: number) => strip(isAcross(c.side), from, to, c.line, 0.1, base + c.z0, base + c.z1);
+    things.push({ id: c.id, thing: c.thing, ...at(c.from, c.to), ...(c.kind === 'slats' && { idle: at(...c.stack) }) });
+  }
+
   // Stairs between the floors
   for (const st of project.staircases ?? []) {
     const rise = upper - PLINTH_H;
@@ -359,6 +403,12 @@ export function buildWalkMap(project: HouseProject): WalkMap {
       blocks.push(strip(across, along - width / 2, along + width / 2, face + out * v, depth, base, base + 1.5));
     place(layout.sofaWidth, m.seatDistance, 0.9);
     place(layout.benchWidth, 0.2, 0.4);
+    const screen = getScreenSize(m.screenInches);
+    things.push({
+      id: getNamedThingId(m.id),
+      thing: { key: 'tv', actions: ['Sätt på tv:n', 'Stäng av tv:n'], z0: 0.8, z1: 1.75 },
+      ...strip(across, along - screen.width / 2, along + screen.width / 2, face + out * 0.08, 0.1, base + 0.8, base + 1.75),
+    });
     if (isMediaWallFreestanding(project, m)) place(m.length, -MEDIA_WALL_THICK / 2, MEDIA_WALL_THICK);
   }
   for (const c of getStoveChairs(project)) {
@@ -374,6 +424,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
     addFloor(t, z, isUpper ? 0.3 : z);
     for (const f of getFurnishings(t)) {
       const block = getFurnitureBlock(f, z);
+      addThings(f, z, t.id);
       if (block) blocks.push(block);
     }
     if (!isUpper) continue;
@@ -427,6 +478,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
     const isOnDeck = (x: number, y: number) => garden.areas.some((a) => a.kind === 'deck' && inRect(a, x, y));
     for (const f of getFurnishings(garden)) {
       const block = getFurnitureBlock(f, isOnDeck(f.x, f.y) ? deckH : 0);
+      addThings(f, isOnDeck(f.x, f.y) ? deckH : 0, GARDEN_LEVEL);
       if (block) blocks.push(block);
     }
     for (const a of garden.areas) {
@@ -478,7 +530,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
       }),
   ];
 
-  const map: WalkMap = { blocks, surfaces, doors, places, start: { x: 0, y: 0, z: 0, yaw: 0 } };
+  const map: WalkMap = { blocks, surfaces, doors, things, places, start: { x: 0, y: 0, z: 0, yaw: 0 } };
   // Outside the front door, or in the first room
   const spot = porch ? { x: porch.center, y: porch.wall + porch.dir * 2.7, yaw: porch.dir > 0 ? 0 : Math.PI } : undefined;
   const z = spot && getGround(map, spot.x, spot.y, 0);
@@ -517,7 +569,7 @@ const touches = (b: Block, x: number, y: number, z: number, r: number) =>
   x > b.x0 - r && x < b.x1 + r && y > b.y0 - r && y < b.y1 + r && b.z1 > z + 0.3 && b.z0 < z + BODY_H;
 
 const getBumps = (map: WalkMap, x: number, y: number, z: number, isOpen: IsOpen, r = RADIUS) =>
-  map.blocks.filter((b) => touches(b, x, y, z, r) && !(b.door && isOpen(b.door)));
+  map.blocks.filter((b) => touches(b, x, y, z, r) && !(b.door && isOpen(b.door)) && !(b.only && !isOpen(b.only)));
 
 /** Too low under stairs and floors */
 function isLow(map: WalkMap, x: number, y: number, z: number): boolean {
@@ -545,11 +597,13 @@ export function walk(map: WalkMap, from: Walker, dx: number, dy: number, isOpen:
   );
 }
 
-/** True when someone stands in the way of a closing door */
-export const isInDoorway = (map: WalkMap, at: Walker, id: string) =>
-  map.blocks.some((b) => b.door === id && touches(b, at.x, at.y, at.z, RADIUS));
+/** True when someone stands in the way of a closing door, or of a bed that is about to be unfolded */
+export const isInTheWay = (map: WalkMap, at: Walker, id: string) =>
+  map.blocks.some((b) => (b.door === id || b.only === id) && touches(b, at.x, at.y, at.z, RADIUS));
 
-const middle = (d: WalkDoor) => ({ x: (d.x0 + d.x1) / 2, y: (d.y0 + d.y1) / 2 });
+type Box = Pick<Block, 'x0' | 'x1' | 'y0' | 'y1' | 'z0' | 'z1'>;
+
+const middle = (d: Pick<Box, 'x0' | 'x1' | 'y0' | 'y1'>) => ({ x: (d.x0 + d.x1) / 2, y: (d.y0 + d.y1) / 2 });
 
 /** The door straight ahead within a few steps */
 export function getDoorAhead(map: WalkMap, at: Walker, yaw: number): WalkDoor | undefined {
@@ -563,7 +617,7 @@ export function getDoorAhead(map: WalkMap, at: Walker, yaw: number): WalkDoor | 
     const m = middle(d);
     const ahead = -(m.x - at.x) * Math.sin(yaw) - (m.y - at.y) * Math.cos(yaw);
     if (distance > nearest || (distance > 0.3 && ahead < Math.hypot(m.x - at.x, m.y - at.y) * 0.6)) continue;
-    if (distance > 0.3 && !canSee(map, { ...at, z: at.z + EYE_H }, { ...m, z: at.z + 1.2 }, d.id)) continue;
+    if (distance > 0.3 && !canSee(map, { ...at, z: at.z + EYE_H }, { ...m, z: at.z + 1.2 }, 0.2)) continue;
     nearest = distance;
     best = d;
   }
@@ -571,7 +625,7 @@ export function getDoorAhead(map: WalkMap, at: Walker, yaw: number): WalkDoor | 
 }
 
 /** Share of the ray from `o` along `d` where it enters a box, or undefined when it misses */
-function enter(b: Omit<Block, 'door'>, o: Walker, d: Walker): number | undefined {
+function enter(b: Box, o: Walker, d: Walker): number | undefined {
   let near = 0;
   let far = Infinity;
   for (const [lo, hi, from, dir] of [
@@ -591,33 +645,70 @@ function enter(b: Omit<Block, 'door'>, o: Walker, d: Walker): number | undefined
   return near <= far ? near : undefined;
 }
 
-/** False when a wall stands between; doors and their own frames do not count */
-function canSee(map: WalkMap, from: Walker, to: Walker, door: string): boolean {
+const holds = (b: Box, p: Walker) => p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1 && p.z > b.z0 && p.z < b.z1;
+
+/** False when a wall stands between; doors and what the point itself is part of do not count, nor what is closer to it than `slack` */
+function canSee(map: WalkMap, from: Walker, to: Walker, slack: number): boolean {
   const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
   const length = Math.hypot(d.x, d.y, d.z);
   return !map.blocks.some((b) => {
-    if (b.door === door || b.door) return false;
+    if (b.door || b.only || holds(b, to)) return false;
     const t = enter(b, from, d);
-    return t !== undefined && t * length < length - 0.2;
+    return t !== undefined && t * length < length - slack;
   });
 }
 
-/** The door that a look or a tap in direction `dir` (of length 1) meets first */
-export function getDoorAlong(map: WalkMap, eye: Walker, dir: Walker, isOpen: IsOpen): WalkDoor | undefined {
-  let best: WalkDoor | undefined;
+/** Lamps and other small things are easier to hit with a finger when they are a bit larger */
+const grown = (b: Box, by: number): Box => ({
+  x0: b.x0 - by, x1: b.x1 + by, y0: b.y0 - by, y1: b.y1 + by, z0: b.z0 - by, z1: b.z1 + by,
+});
+
+/** What a tap in direction `dir` (of length 1) meets first: a door or something else to operate */
+export function getTarget(map: WalkMap, eye: Walker, dir: Walker, isOpen: IsOpen): WalkDoor | WalkThing | undefined {
+  let best: WalkDoor | WalkThing | undefined;
   let nearest = DOOR_REACH;
-  for (const d of map.doors) {
-    const t = enter(d, eye, dir);
+  for (const d of [...map.doors, ...map.things]) {
+    const box = 'thing' in d ? grown(d.idle && !isOpen(d.id) ? d.idle : d, 0.04) : d;
+    const t = enter(box, eye, dir);
     if (t === undefined || t > nearest) continue;
     nearest = t;
     best = d;
   }
+  if (!best) return undefined;
+  const { x, y } = middle(best);
+  const heart = { x, y, z: (best.z0 + best.z1) / 2 };
+  // Things hang close to walls, and must not be reached from the other side
+  const slack = 'thing' in best ? 0.03 : 0.15;
   const hidden = map.blocks.some((b) => {
     if (b.door && (b.door === best?.id || isOpen(b.door))) return false;
+    if (b.only && !isOpen(b.only)) return false;
+    if (best && 'thing' in best && holds(b, heart)) return false;
     const t = enter(b, eye, dir);
-    return t !== undefined && t < nearest - 0.15;
+    return t !== undefined && t < nearest - slack;
   });
   return hidden ? undefined : best;
+}
+
+/** The thing that is closest to the middle of the view, within a few steps */
+export function getThingAhead(map: WalkMap, eye: Walker, dir: Walker): WalkThing | undefined {
+  const seen: { thing: WalkThing; at: Walker; score: number }[] = [];
+  for (const thing of map.things) {
+    const m = middle(thing);
+    const far = Math.hypot(m.x - eye.x, m.y - eye.y, (thing.z0 + thing.z1) / 2 - eye.z);
+    if (far > 5) continue;
+    const fit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const at = {
+      x: fit(eye.x + dir.x * far, thing.x0, thing.x1),
+      y: fit(eye.y + dir.y * far, thing.y0, thing.y1),
+      z: fit(eye.z + dir.z * far, thing.z0, thing.z1),
+    };
+    const d = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z };
+    const length = Math.hypot(d.x, d.y, d.z) || 1;
+    if (length > 3.6) continue;
+    const off = Math.acos(Math.min(1, (d.x * dir.x + d.y * dir.y + d.z * dir.z) / length));
+    if (off < 0.3) seen.push({ thing, at, score: off * 4 + length * 0.12 });
+  }
+  return seen.sort((a, b) => a.score - b.score).find(({ at }) => canSee(map, eye, at, 0.03))?.thing;
 }
 
 /** Where to stand to see as much as possible of a place, and which way to look */
@@ -661,7 +752,10 @@ export function getStandpoint(map: WalkMap, place: WalkPlace): (Walker & { yaw: 
     const towards = Math.atan2(cy - p.y, cx - p.x);
     const looks = [-0.5, -0.25, 0, 0.25, 0.5].map((turn) => {
       const dir = { x: Math.cos(towards + turn), y: Math.sin(towards + turn), z: 0 };
-      return map.blocks.reduce((near, b) => Math.min(near, enter(b, { ...p, z: p.z + EYE_H }, dir) ?? near), 7);
+      return map.blocks.reduce(
+        (near, b) => (b.only ? near : Math.min(near, enter(b, { ...p, z: p.z + EYE_H }, dir) ?? near)),
+        7
+      );
     });
     return looks.reduce((a, b) => a + b, 0) / looks.length + Math.min(...looks) * 0.5;
   };

@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { getLadder, getSeats, type PlacedFurnishing } from './furnishings';
-import { Piece, mergePieces, shade, type Finish, type Vec3 } from './piece3d';
+import { Piece, mergePieces, mountMove, shade, type Finish, type Move, type Vec3 } from './piece3d';
+import { markMoving } from './doors3d';
+import { markLight } from './roomLight';
+import { getPendantHeight, getThingId, getThings, SOFA_BED_REACH } from './things';
 import { addCar } from './carport3d';
 import { addTree } from './plants3d';
 import { addWorkshopPiece } from './workshop3d';
@@ -148,6 +151,63 @@ function addOven(p: Piece, w: number, d: number, y0: number, y1: number) {
   p.box('#7FD0E0', [0.1, 0.02, 0.004], [0, y1 - 0.045, d / 2 + 0.001], 'glow');
 }
 
+const OVEN_TOP = 1.32;
+const MICRO_TOP = 1.7;
+
+/** Built-in microwave: a window to the left and the controls to the right, with an upright handle between them */
+function addMicrowave(p: Piece, w: number, d: number, y0: number, y1: number) {
+  const mid = (y0 + y1) / 2;
+  addFront(p, '#C5C9CD', w, d, 0, y0, y1, 'metal');
+  p.box('#17191C', [w * 0.6, (y1 - y0) * 0.68, 0.004], [-w * 0.15, mid, d / 2 + 0.001], 'gloss');
+  addHandle(p, d, [w * 0.2, mid], (y1 - y0) * 0.68, true, DARK);
+  p.box('#17191C', [w * 0.19, (y1 - y0) * 0.68, 0.004], [w * 0.36, mid, d / 2 + 0.001], 'gloss');
+  p.box('#7FD0E0', [0.075, 0.026, 0.004], [w * 0.36, y1 - 0.085, d / 2 + 0.003], 'glow');
+  for (let i = 0; i < 6; i++) {
+    p.box('#5A6067', [0.022, 0.014, 0.004], [w * 0.36 + ((i % 2) - 0.5) * 0.045, mid + 0.015 - Math.floor(i / 2) * 0.035, d / 2 + 0.003], 'gloss');
+  }
+  p.tube(STEEL, 0.02, 0.02, 0.014, [w * 0.36, y0 + 0.085, d / 2 + 0.006], 'metal', [Math.PI / 2, 0, 0]);
+}
+
+/** Shines while the lamp is on. `at` is where its light comes from. */
+function addLight(p: Piece, at: Vec3, power: number, reach: number, draw: () => void) {
+  p.moving({ key: 'lampa', shine: true }, draw);
+  p.lights.push({ key: 'lampa', at, power, reach });
+}
+
+/** Hollow cabinet for things behind a door that opens */
+function addShell(p: Piece, color: string, inside: string, w: number, d: number, y0: number, y1: number) {
+  const depth = d - FRONT_THICK - 0.004;
+  const z = (depth - d) / 2;
+  const h = y1 - y0;
+  const mid = (y0 + y1) / 2;
+  for (const s of [-1, 1]) {
+    p.box(color, [0.012, h, depth], [s * (w / 2 - 0.006), mid, z]);
+    p.box(inside, [0.014, h, depth], [s * (w / 2 - 0.019), mid, z]);
+  }
+  for (const y of [y0 + 0.012, y1 - 0.012]) p.box(inside, [w - 0.03, 0.024, depth], [0, y, z]);
+  p.box(inside, [w - 0.03, h, 0.02], [0, mid, -d / 2 + 0.01]);
+}
+
+/** Door that is hinged at the left (-1) or right (1) edge, seen from the front */
+const swingDoor = (key: string, x: number, d: number, side: 1 | -1): Move => ({
+  key,
+  pivot: [x, 0, d / 2 - 0.01],
+  turn: [0, side * 1.65, 0],
+});
+/** Hatch that folds down from its lower edge */
+const dropDoor = (key: string, y: number, d: number): Move => ({ key, pivot: [0, y, d / 2 - 0.01], turn: [1.45, 0, 0] });
+
+/** Water from a shower head above `x`, `z` */
+function addRain(p: Piece, x: number, z: number, top: number, bottom: number) {
+  p.moving({ key: 'vatten', pivot: [x, top, z], show: [0, 0.5] }, () => {
+    for (let i = 0; i < 22; i++) {
+      const r = 0.115 * Math.sqrt((i + 0.5) / 22);
+      const a = i * 2.4;
+      p.tube('#A9D6E8', 0.0025, 0.004, top - bottom, [x + Math.cos(a) * r, (top + bottom) / 2, z + Math.sin(a) * r], 'gloss');
+    }
+  });
+}
+
 function addTap(p: Piece, x: number, y: number, z: number) {
   p.tube(BRASS, 0.012, 0.014, 0.28, [x, y + 0.14, z], 'metal');
   p.box(BRASS, [0.02, 0.02, 0.18], [x, y + 0.28, z + 0.08], 'metal');
@@ -226,7 +286,8 @@ function addLibrary(p: Piece, item: PlacedFurnishing, top: number, from: number,
   }
 }
 
-function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
+/** `standard` is the ordinary ceiling height, for rooms where the ceiling follows the roof */
+function buildPiece(item: PlacedFurnishing, ceiling: number, standard = ceiling): Piece {
   const p = new Piece();
   const { width: w, depth: d } = item;
   const color = item.color;
@@ -268,9 +329,8 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     case 'hob':
       addPlinth(p, w, d);
       addCarcass(p, FRONT, w, d, PLINTH, BASE_TOP);
-      // Drawer, and an oven under an induction hob with a built-in fan in the middle
-      addFront(p, FRONT, w, d, 0, PLINTH, 0.31);
-      addOven(p, w, d, 0.31, BASE_TOP);
+      // Drawers for the pans under an induction hob with a built-in fan in the middle. The oven is in the tall cabinet.
+      addDrawers(p, FRONT, w, d, 1);
       p.box('#101214', [w * 0.92, 0.01, d * 0.84], [0, 0.945, 0], 'gloss');
       p.box('#3C4148', [0.11, 0.006, d * 0.7], [0, 0.952, 0], 'metal');
       for (const x of [-0.25, 0.25]) {
@@ -284,9 +344,18 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       break;
     case 'dishwasher':
       addPlinth(p, w, d);
-      addCarcass(p, color ?? FRONT, w, d, PLINTH, BASE_TOP);
-      addFront(p, color ?? FRONT, w, d, 0, PLINTH, BASE_TOP);
-      addHandle(p, d, [0, BASE_TOP - 0.05], 0.18);
+      addShell(p, color ?? FRONT, STEEL, w, d, PLINTH, BASE_TOP);
+      for (const [i, y] of [0.3, 0.6].entries()) {
+        p.box('#8E949A', [w - 0.07, 0.015, d - 0.1], [0, y, -0.02], 'metal');
+        for (let n = 0; n < 7; n++) {
+          if (i) p.tube(WHITE, 0.032, 0.028, 0.09, [-0.2 + n * 0.066, y + 0.055, (n % 2) * 0.2 - 0.1], 'gloss');
+          else p.tube(WHITE, 0.11, 0.11, 0.012, [-0.2 + n * 0.066, y + 0.12, -0.02], 'gloss', [0, 0, Math.PI / 2 - 0.15]);
+        }
+      }
+      p.moving(dropDoor('lucka', PLINTH, d), () => {
+        addFront(p, color ?? FRONT, w, d, 0, PLINTH, BASE_TOP);
+        addHandle(p, d, [0, BASE_TOP - 0.05], 0.18);
+      });
       break;
     case 'wine-fridge': {
       // Stands at the end of a row, so its sides match the cabinets and reach the floor
@@ -311,29 +380,64 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       break;
     }
     case 'fridge':
-    case 'freezer':
+    case 'freezer': {
+      const cold = item.kind === 'fridge';
       addPlinth(p, w, d);
-      addCarcass(p, '#8E949A', w, d, PLINTH, TALL_TOP);
-      addFront(p, STEEL, w, d, 0, PLINTH, TALL_TOP, 'metal');
-      addHandle(p, d, [(item.kind === 'fridge' ? 1 : -1) * (w / 2 - 0.04), 1.15], 0.8, true, DARK);
-      if (item.kind === 'freezer') p.box('#17191C', [0.2, 0.34, 0.004], [0.02, 1.35, d / 2 + 0.001], 'gloss');
-      else p.box('#7FD0E0', [0.1, 0.03, 0.004], [0, 1.72, d / 2 + 0.001], 'glow');
+      addShell(p, '#8E949A', '#F4F6F7', w, d, PLINTH, TALL_TOP);
+      p.box('#FFFFFF', [w - 0.1, 0.01, 0.05], [0, TALL_TOP - 0.03, 0.1], 'glow');
+      if (cold) {
+        const food = ['#C8553D', '#D9A441', '#7E9B4E', '#EDE8DD', '#B5674A', '#5E7B50'];
+        for (let s = 0; s < 5; s++) {
+          const y = 0.5 + s * 0.33;
+          p.box('#C9DBE2', [w - 0.05, 0.012, d - 0.12], [0, y, -0.03], 'gloss');
+          for (let i = 0; i < 5; i++) {
+            const x = -0.2 + i * 0.1;
+            const h = 0.08 + ((seed + s * 3 + i * 5) % 5) * 0.03;
+            if ((s + i) % 3) p.tube(food[(s * 2 + i) % 6], 0.036, 0.036, h, [x, y + 0.006 + h / 2, (i % 2) * 0.12 - 0.05]);
+            else p.box(food[(s + i) % 6], [0.085, h, 0.12], [x, y + 0.006 + h / 2, 0.02]);
+          }
+        }
+        for (const x of [-1, 1]) p.box('#D5E3E8', [w / 2 - 0.04, 0.24, d - 0.14], [x * (w / 4 - 0.01), 0.29, -0.03], 'gloss');
+      } else {
+        for (let s = 0; s < 7; s++) {
+          p.box('#DCE7EC', [w - 0.06, 0.24, 0.015], [0, 0.29 + s * 0.27, d / 2 - 0.09], 'gloss');
+          p.box('#B7C6CE', [0.18, 0.02, 0.012], [0, 0.36 + s * 0.27, d / 2 - 0.078], 'gloss');
+        }
+      }
+      p.moving(swingDoor('lucka', (cold ? -1 : 1) * (w / 2 - 0.005), d, cold ? -1 : 1), () => {
+        addFront(p, STEEL, w, d, 0, PLINTH, TALL_TOP, 'metal');
+        p.box('#F4F6F7', [w - 0.05, TALL_TOP - PLINTH - 0.05, 0.02], [0, (PLINTH + TALL_TOP) / 2, d / 2 - 0.03]);
+        addHandle(p, d, [(cold ? 1 : -1) * (w / 2 - 0.04), 1.15], 0.8, true, DARK);
+        if (cold) p.box('#7FD0E0', [0.1, 0.03, 0.004], [0, 1.72, d / 2 + 0.001], 'glow');
+        else p.box('#17191C', [0.2, 0.34, 0.004], [0.02, 1.35, d / 2 + 0.001], 'gloss');
+      });
       break;
+    }
     case 'oven-tower':
       addPlinth(p, w, d);
-      addCarcass(p, FRONT, w, d, PLINTH, TALL_TOP);
+      addCarcass(p, FRONT, w, d, PLINTH, 0.72);
       addFront(p, FRONT, w, d, 0, PLINTH, 0.72);
       addHandle(p, d, [0, 0.67], 0.18);
-      addOven(p, w, d, 0.72, 1.3);
-      addOven(p, w, d, 1.3, 1.72);
-      addFront(p, FRONT, w, d, 0, 1.72, TALL_TOP);
-      addHandle(p, d, [0, 1.77], 0.18);
+      // One oven, and above it a microwave
+      addShell(p, FRONT, '#3A3D42', w, d, 0.72, OVEN_TOP);
+      for (const y of [0.88, 1.04]) {
+        for (let i = 0; i < 9; i++) p.box(STEEL, [0.006, 0.006, d - 0.12], [-0.24 + i * 0.06, y, -0.02], 'metal');
+      }
+      p.box('#FFC98A', [0.12, 0.02, 0.01], [0.15, 1.24, -d / 2 + 0.03], 'glow');
+      p.moving(dropDoor('ugn', 0.72, d), () => addOven(p, w, d, 0.72, OVEN_TOP));
+      addShell(p, FRONT, '#D9DCDF', w, d, OVEN_TOP, MICRO_TOP);
+      p.tube('#E9EEF0', 0.14, 0.14, 0.01, [-0.06, OVEN_TOP + 0.04, 0], 'gloss');
+      p.tube('#34506E', 0.045, 0.035, 0.08, [-0.06, OVEN_TOP + 0.085, 0], 'gloss');
+      p.moving(swingDoor('mikro', -w / 2 + 0.005, d, -1), () => addMicrowave(p, w, d, OVEN_TOP, MICRO_TOP));
+      addCarcass(p, FRONT, w, d, MICRO_TOP, TALL_TOP);
+      addFront(p, FRONT, w, d, 0, MICRO_TOP, TALL_TOP);
+      addHandle(p, d, [0, MICRO_TOP + 0.05], 0.18);
       break;
     case 'wall-cabinet':
       addCarcass(p, color ?? FRONT, w, d, WALL_BOTTOM, TALL_TOP);
       // Always whole pairs of doors, unless the cabinet is narrow
       addDoors(p, color ?? FRONT, w, d, WALL_BOTTOM, TALL_TOP, w < 0.6 ? 1 : 2 * Math.max(1, Math.round(w / 0.95)), true);
-      p.box(LIGHT, [w - 0.1, 0.008, 0.03], [0, WALL_BOTTOM - 0.005, 0], 'glow');
+      addLight(p, [0, WALL_BOTTOM - 0.1, 0.05], 0.7, 2.6, () => p.box(LIGHT, [w - 0.1, 0.008, 0.03], [0, WALL_BOTTOM - 0.005, 0], 'glow'));
       break;
     case 'barstool':
       p.tube(DARK, 0.17, 0.18, 0.02, [0, 0.01, 0], 'metal');
@@ -404,10 +508,30 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       for (const s of [-1, 1]) p.soft(c, [0.1, 0.36, d], [s * (w / 2 - 0.05), 0.4, 0]);
       p.soft('#EDE8DD', [w - 0.22, 0.07, d - 0.22], [0, 0.35, 0.08]);
       p.soft(shade(c, 0.12), [w - 0.22, 0.13, d - 0.2], [0, 0.45, 0.09]);
-      for (const s of [-1, 1]) p.soft(shade(c, 0.12), [w / 2 - 0.13, 0.38, 0.17], [s * (w / 4 - 0.055), 0.69, -d / 2 + 0.26], [-0.16, 0, 0]);
-      // Bedding for the guests
-      p.soft('#F1EEE7', [0.5, 0.1, 0.36], [w / 2 - 0.42, 0.57, 0.16]);
-      p.soft('#8A9A83', [0.48, 0.06, 0.34], [w / 2 - 0.42, 0.65, 0.16]);
+      p.moving({ key: 'badd', pivot: [0, 0.6, -d / 2 + 0.2], hide: [0.7, 0.85] }, () => {
+        for (const s of [-1, 1]) p.soft(shade(c, 0.12), [w / 2 - 0.13, 0.38, 0.17], [s * (w / 4 - 0.055), 0.69, -d / 2 + 0.26], [-0.16, 0, 0]);
+      });
+      // Bedding for the guests, folded until the bed is made
+      p.moving({ key: 'badd', pivot: [w / 2 - 0.42, 0.52, 0.16], hide: [0, 0.25] }, () => {
+        p.soft('#F1EEE7', [0.5, 0.1, 0.36], [w / 2 - 0.42, 0.57, 0.16]);
+        p.soft('#8A9A83', [0.48, 0.06, 0.34], [w / 2 - 0.42, 0.65, 0.16]);
+      });
+      // The lower half of the bed is drawn out from under the seat and then lifted level with it
+      p.moving({ key: 'badd', shift: [0, 0, SOFA_BED_REACH], rise: 0.17 }, () => {
+        p.box(shade(c, -0.15), [w - 0.24, 0.05, d - 0.06], [0, 0.17, -0.03]);
+        p.soft(shade(c, 0.12), [w - 0.24, 0.13, d - 0.06], [0, 0.265, -0.03]);
+      });
+      p.moving({ key: 'badd', pivot: [0, 0, d / 2 + SOFA_BED_REACH - 0.1], shift: [0, 0, 0], show: [0.7, 0.72] }, () => {
+        for (const s of [-1, 1]) p.box(DARK, [0.03, 0.32, 0.03], [s * (w / 2 - 0.2), 0.16, d / 2 + SOFA_BED_REACH - 0.12], 'metal');
+      });
+      p.moving({ key: 'badd', pivot: [0, 0.5, 0.4], show: [0.88, 1] }, () => {
+        const end = d / 2 + SOFA_BED_REACH;
+        const head = -d / 2 + 0.2;
+        p.soft('#F1EEE7', [w - 0.2, 0.09, end - head - 0.04], [0, 0.535, (end + head) / 2 - 0.02]);
+        p.soft('#8A9A83', [w - 0.16, 0.09, end - head - 0.62], [0, 0.585, end - (end - head - 0.62) / 2 - 0.03]);
+        p.soft('#B9C4B3', [w - 0.15, 0.095, 0.2], [0, 0.588, head + 0.7]);
+        for (const s of [-1, 1]) p.soft(WHITE, [w / 2 - 0.2, 0.14, 0.42], [s * (w / 4 - 0.05), 0.64, head + 0.25], [0.2, 0, 0]);
+      });
       p.legs(DARK, w - 0.1, d - 0.08, 0.13);
       break;
     }
@@ -470,7 +594,7 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       }
       p.tube(BRASS, 0.06, 0.07, 0.02, [w * 0.34, top + 0.01, 0], 'metal');
       p.tube(BRASS, 0.01, 0.01, 0.26, [w * 0.34, top + 0.14, 0], 'metal');
-      p.tube(LIGHT, 0.07, 0.12, 0.17, [w * 0.34, top + 0.34, 0], 'glow');
+      addLight(p, [w * 0.34, top + 0.34, 0.1], 0.6, 3.5, () => p.tube(LIGHT, 0.07, 0.12, 0.17, [w * 0.34, top + 0.34, 0], 'glow'));
       p.box('#EDE8DD', [0.24, 0.05, 0.17], [w * 0.05, top + 0.025, 0.02]);
       break;
     }
@@ -540,7 +664,9 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.box('#D9DCE0', [0.4, 0.015, 0.13], [0, 0.76, 0.1]);
       p.tube(BRASS, 0.06, 0.07, 0.02, [-w / 2 + 0.16, 0.765, -d / 2 + 0.14], 'metal');
       p.tube(BRASS, 0.008, 0.008, 0.38, [-w / 2 + 0.16, 0.95, -d / 2 + 0.14], 'metal');
-      p.tube(LIGHT, 0.045, 0.085, 0.1, [-w / 2 + 0.16, 1.17, -d / 2 + 0.17], 'glow');
+      addLight(p, [-w / 2 + 0.16, 1.08, -d / 2 + 0.2], 0.6, 3, () =>
+        p.tube(LIGHT, 0.045, 0.085, 0.1, [-w / 2 + 0.16, 1.17, -d / 2 + 0.17], 'glow')
+      );
       p.tube(WHITE, 0.035, 0.03, 0.09, [w / 2 - 0.16, 0.8, 0], 'gloss');
       break;
     case 'desk-chair':
@@ -580,15 +706,32 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       addFronts(p, OAK, w, d, 0.15, 0.47, 1, 2);
       p.box(OAK, [w + 0.01, 0.02, d], [0, 0.49, 0]);
       p.tube(CLAY, 0.05, 0.07, 0.14, [-w * 0.16, 0.57, -0.04]);
-      p.tube(LIGHT, 0.075, 0.12, 0.17, [-w * 0.16, 0.73, -0.04], 'glow');
+      addLight(p, [-w * 0.16, 0.8, 0.05], 0.55, 3.2, () => p.tube(LIGHT, 0.075, 0.12, 0.17, [-w * 0.16, 0.73, -0.04], 'glow'));
       p.box('#34506E', [0.13, 0.025, 0.18], [w * 0.24, 0.513, 0.02]);
       p.box('#EDE8DD', [0.12, 0.02, 0.17], [w * 0.24, 0.535, 0.02]);
       break;
     case 'wardrobe': {
       const c = color ?? '#EAE6DE';
-      p.box(shade(c, -0.2), [w, 2.2, d - 0.03], [0, 1.14, -0.015]);
+      const columns = Math.max(1, Math.round(w / 0.5));
+      const cw = w / columns;
       p.box(DARK, [w, 0.06, d - 0.08], [0, 0.03, -0.03]);
-      addFronts(p, c, w, d, 0.06, 2.24, Math.max(1, Math.round(w / 0.5)));
+      addShell(p, shade(c, -0.2), shade(c, -0.06), w, d, 0.06, 2.24);
+      p.box(shade(c, -0.06), [w - 0.04, 0.02, d - 0.08], [0, 1.88, -0.02]);
+      p.tube(STEEL, 0.012, 0.012, w - 0.04, [0, 1.78, -0.02], 'metal', [0, 0, Math.PI / 2]);
+      const clothes = ['#EDE8DD', '#34506E', '#8A9A83', '#3B4048', '#B5674A', '#C9C6BD', '#6F7C8A'];
+      for (let i = 0; i < Math.floor((w - 0.12) / 0.085); i++) {
+        const long = 0.7 + ((seed + i * 3) % 4) * 0.14;
+        p.soft(clothes[(seed + i * 2 + (i % 3)) % 7], [0.055, long, d - 0.2], [-w / 2 + 0.1 + i * 0.085, 1.76 - long / 2, -0.03]);
+      }
+      for (let i = 0; i < columns; i++) p.soft(clothes[(i * 2 + 5) % 7], [cw * 0.6, 0.2, d - 0.2], [-w / 2 + cw * (i + 0.5), 1.99, -0.02]);
+      for (let i = 0; i < columns; i++) {
+        const x = -w / 2 + cw * (i + 0.5);
+        const side = i % 2 ? 1 : -1;
+        p.moving(swingDoor('lucka', x + side * (cw / 2 - 0.005), d, side), () => {
+          p.box(c, [cw - 0.008, 2.172, 0.02], [x, 1.15, d / 2 - 0.01]);
+          p.box(BRASS, [0.012, 0.2, 0.02], [x - side * (cw / 2 - 0.045), 1.15, d / 2 + 0.012], 'metal');
+        });
+      }
       break;
     }
     case 'open-wardrobe': {
@@ -598,7 +741,7 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       const bw = w / bays;
       for (let i = 0; i <= bays; i++) p.box(OAK, [0.03, h, d], [-w / 2 + 0.015 + (i * (w - 0.03)) / bays, h / 2, 0]);
       for (const y of [0.06, 1.95, h]) p.box(OAK, [w, 0.03, d], [0, y, 0]);
-      p.box(LIGHT, [w - 0.08, 0.012, 0.02], [0, 1.93, d / 2 - 0.05], 'glow');
+      addLight(p, [0, 1.85, d / 2 + 0.1], 0.6, 3, () => p.box(LIGHT, [w - 0.08, 0.012, 0.02], [0, 1.93, d / 2 - 0.05], 'glow'));
       const clothes = ['#EDE8DD', '#34506E', '#8A9A83', '#3B4048', '#B5674A', '#C9C6BD', '#6F7C8A', '#D8CBB6'];
       for (let b = 0; b < bays; b++) {
         const x0 = -w / 2 + bw * b;
@@ -642,8 +785,11 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
         p.add(new THREE.CylinderGeometry(0.175, 0.175, 0.004, 24), '#D4D8DB', [x, 0.98, 0.03], 'gloss');
         addTap(p, x, 0.87, -d / 2 + 0.06);
         p.tube('#C7D8E2', 0.31, 0.31, 0.015, [x, 1.62, -d / 2 + 0.015], 'metal', [Math.PI / 2, 0, 0]);
-        p.tube(LIGHT, 0.33, 0.33, 0.008, [x, 1.62, -d / 2 + 0.006], 'glow', [Math.PI / 2, 0, 0]);
+        p.moving({ key: 'lampa', shine: true }, () =>
+          p.tube(LIGHT, 0.33, 0.33, 0.008, [x, 1.62, -d / 2 + 0.006], 'glow', [Math.PI / 2, 0, 0])
+        );
       }
+      p.lights.push({ key: 'lampa', at: [0, 1.62, 0.1], power: 0.8, reach: 4 });
       p.tube('#6E8F78', 0.03, 0.03, 0.15, [w / 2 - 0.07, 0.945, -0.08], 'gloss');
       break;
     }
@@ -656,6 +802,7 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.box(BRASS, [0.02, 0.02, 0.34], [0, 2.12, -d / 2 + 0.2], 'metal');
       p.tube(BRASS, 0.13, 0.13, 0.015, [0, 2.09, -d / 2 + 0.36], 'metal');
       p.box(BRASS, [0.24, 0.04, 0.05], [0, 1.05, -d / 2 + 0.05], 'metal');
+      addRain(p, 0, -d / 2 + 0.36, 2.08, 0.02);
       break;
     case 'bathtub': {
       const height = 0.56;
@@ -670,7 +817,9 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       const up: Vec3 = [-Math.PI / 2, 0, 0];
       p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 10 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
       p.box('#EEF1F1', [w - 0.1, 0.1, d - 0.1], [0, 0.09, 0], 'gloss');
-      p.add(new THREE.ShapeGeometry(rounded(new THREE.Shape(), w - 0.13, d - 0.13, 0.2) as THREE.Shape, 10), '#A9D3E0', [0, 0.4, 0], 'gloss', up);
+      p.moving({ key: 'vatten', shift: [0, 0.255, 0], show: [0, 0.04] }, () =>
+        p.add(new THREE.ShapeGeometry(rounded(new THREE.Shape(), w - 0.13, d - 0.13, 0.2) as THREE.Shape, 10), '#A9D3E0', [0, 0.145, 0], 'gloss', up)
+      );
       // Mixer on the wall in the middle, a tray with a candle across the tub
       p.box(BRASS, [0.26, 0.04, 0.05], [0, 0.76, -d / 2 + 0.03], 'metal');
       p.box(BRASS, [0.03, 0.02, 0.2], [0, 0.74, -d / 2 + 0.12], 'metal');
@@ -696,7 +845,10 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       const rim = outline(new THREE.Shape(), 0, 0.03);
       rim.holes.push(outline(new THREE.Path(), 0.12, 0.16));
       p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 16 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
-      p.add(new THREE.ShapeGeometry(outline(new THREE.Shape(), 0.1, 0.16), 16), '#A9D3E0', [0, 0.44, 0], 'gloss', up);
+      p.add(new THREE.ShapeGeometry(outline(new THREE.Shape(), 0.1, 0.16), 16), '#EEF1F1', [0, 0.12, 0], 'gloss', up);
+      p.moving({ key: 'vatten', shift: [0, 0.31, 0], show: [0, 0.04] }, () =>
+        p.add(new THREE.ShapeGeometry(outline(new THREE.Shape(), 0.1, 0.16), 16), '#A9D3E0', [0, 0.13, 0], 'gloss', up)
+      );
       // Mixer in the corner, and a headrest for each of the two on either side of it
       p.tube(BRASS, 0.018, 0.018, 0.2, [-w / 2 + 0.15, height + 0.1, -d / 2 + 0.15], 'metal');
       p.box(BRASS, [0.03, 0.025, 0.2], [-w / 2 + 0.21, height + 0.19, -d / 2 + 0.21], 'metal', [0, Math.PI / 4, 0]);
@@ -712,6 +864,7 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.box(BRASS, [0.022, 0.022, d / 2 - 0.03], [0, 2.15, back / 2 + 0.02], 'metal');
       p.tube(BRASS, 0.012, 0.012, 0.05, [0, 2.12, 0], 'metal');
       p.tube(BRASS, 0.13, 0.13, 0.014, [0, 2.09, 0], 'metal');
+      addRain(p, 0, 0, 2.08, 0.3);
       p.box(BRASS, [0.05, 0.03, 0.07], [0, 1.62, back + 0.07], 'metal');
       p.tube(BRASS, 0.012, 0.012, 0.2, [0, 1.6, back + 0.12], 'metal', [0.25, 0, 0]);
       p.tube(BRASS, 0.05, 0.03, 0.03, [0, 1.7, back + 0.16], 'metal', [1.2, 0, 0]);
@@ -768,8 +921,13 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     case 'dryer':
       p.box('#F1F2F3', [w - 0.01, 0.88, d - 0.02], [0, 0.45, -0.01], 'gloss');
       p.box('#DADDE0', [w - 0.03, 0.12, 0.012], [0, 0.82, d / 2 - 0.014], 'gloss');
-      p.tube('#C3C7CB', 0.2, 0.2, 0.03, [0, 0.43, d / 2 - 0.01], 'metal', [Math.PI / 2, 0, 0]);
-      p.tube('#2C343D', 0.155, 0.155, 0.034, [0, 0.43, d / 2 - 0.008], 'gloss', [Math.PI / 2, 0, 0]);
+      p.tube('#A5ABB1', 0.175, 0.175, 0.01, [0, 0.43, d / 2 - 0.02], 'metal', [Math.PI / 2, 0, 0]);
+      p.tube('#1E2328', 0.15, 0.15, 0.012, [0, 0.43, d / 2 - 0.019], 'matte', [Math.PI / 2, 0, 0]);
+      for (let i = 0; i < 4; i++) p.ball(['#EDE8DD', '#34506E', '#B5674A', '#8A9A83'][i], 0.05, [-0.075 + i * 0.05, 0.35 + (i % 2) * 0.02, d / 2 - 0.018], 'matte', [1, 0.8, 0.3]);
+      p.moving(swingDoor('lucka', -0.2, d, -1), () => {
+        p.tube('#C3C7CB', 0.2, 0.2, 0.03, [0, 0.43, d / 2 + 0.006], 'metal', [Math.PI / 2, 0, 0]);
+        p.tube('#2C343D', 0.155, 0.155, 0.042, [0, 0.43, d / 2 + 0.006], 'gloss', [Math.PI / 2, 0, 0]);
+      });
       p.box('#7FD0E0', [0.1, 0.035, 0.004], [0.12, 0.82, d / 2 - 0.006], 'glow');
       break;
     case 'heat-pump':
@@ -821,19 +979,21 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     case 'floor-lamp':
       p.tube(DARK, 0.14, 0.15, 0.02, [0, 0.01, 0], 'metal');
       p.tube(DARK, 0.011, 0.011, 1.45, [0, 0.74, 0], 'metal');
-      p.tube(LIGHT, w * 0.36, w * 0.5, 0.26, [0, 1.52, 0], 'glow');
+      addLight(p, [0, 1.5, 0], 0.9, 5, () => p.tube(LIGHT, w * 0.36, w * 0.5, 0.26, [0, 1.52, 0], 'glow'));
       break;
     case 'pendant': {
       const long = w > 1;
-      const drop = long ? 1.62 : ceiling < 2.9 ? 1.95 : ceiling - 0.8;
+      const drop = getPendantHeight(w, standard);
       if (long) {
         p.box(DARK, [w, 0.05, 0.05], [0, drop, 0], 'metal');
-        p.box(LIGHT, [w - 0.04, 0.012, 0.035], [0, drop - 0.03, 0], 'glow');
+        addLight(p, [0, drop - 0.12, 0], 1.3, 6.5, () => p.box(LIGHT, [w - 0.04, 0.012, 0.035], [0, drop - 0.03, 0], 'glow'));
         for (const s of [-1, 1]) p.tube(DARK, 0.004, 0.004, ceiling - drop, [s * w * 0.36, (ceiling + drop) / 2, 0]);
       } else {
         p.tube(DARK, 0.004, 0.004, ceiling - drop, [0, (ceiling + drop) / 2, 0]);
         p.tube(color ?? '#E9E3D6', w * 0.12, w / 2, w * 0.42, [0, drop, 0]);
-        p.ball(LIGHT, w * 0.17, [0, drop - w * 0.2, 0], 'glow');
+        // Small lamps hang several together
+        const power = Math.min(1.3, 0.45 + w * 1.4);
+        addLight(p, [0, drop - w * 0.3, 0], power, 6, () => p.ball(LIGHT, w * 0.17, [0, drop - w * 0.2, 0], 'glow'));
       }
       p.tube(DARK, 0.05, 0.05, 0.02, [0, ceiling - 0.01, 0]);
       break;
@@ -881,19 +1041,21 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.tube(BRASS, 0.012, 0.012, w + 0.1, [0, 2.42, 0], 'metal', [0, 0, Math.PI / 2]);
       const panel = w * 0.14;
       const folds = Math.max(3, Math.round(panel / 0.07));
-      for (const s of [-1, 1]) {
+      for (const s of [-1, 1]) p.moving({ key: 'gardin', pivot: [(s * w) / 2, 0, 0], grow: [0.51 / 0.14, 1, 1] }, () => {
         for (let i = 0; i < folds; i++) {
           p.tube(i % 2 ? c : shade(c, -0.07), 0.036, 0.042, 2.36, [s * (w / 2 - (panel * (i + 0.5)) / folds), 1.21, (i % 2) * 0.02]);
         }
-      }
+      });
       break;
     }
     case 'blind': {
       const c = color ?? '#DDD8CC';
-      // Rolled up above the window, so that the glass is free
+      // Rolled up above the window until it is drawn down
+      const cloth = 0.06;
+      p.moving({ key: 'gardin', pivot: [0, 2.35, 0], grow: [1, 1.42 / cloth, 1] }, () => p.box(c, [w - 0.06, cloth, 0.004], [0, 2.35 - cloth / 2, 0.035]));
       p.tube(c, 0.045, 0.045, w - 0.04, [0, 2.35, 0], 'matte', [0, 0, Math.PI / 2]);
       for (const s of [-1, 1]) p.box(WHITE, [0.02, 0.1, 0.1], [s * (w / 2 - 0.01), 2.35, 0]);
-      p.box(OAK, [w - 0.04, 0.025, 0.018], [0, 2.28, 0.035]);
+      p.moving({ key: 'gardin', shift: [0, -1.36, 0] }, () => p.box(OAK, [w - 0.04, 0.025, 0.018], [0, 2.28, 0.035]));
       break;
     }
 
@@ -1007,17 +1169,20 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       for (let i = 0; i < 5; i++) {
         p.tube(['#6B4A30', '#54382A'][i % 2], 0.05, 0.05, w * 0.6, [0, 0.49 + (i % 2) * 0.05, 0], 'matte', [Math.PI / 2 - 0.12, 0, (i * Math.PI) / 5]);
       }
-      for (let i = 0; i < 7; i++) {
-        const a = i * 2.4;
-        const r = i ? w * 0.13 : 0;
-        const h = i ? 0.26 + (i % 3) * 0.07 : 0.5;
-        p.add(new THREE.ConeGeometry(0.075, h, 7), ['#FFD25E', '#FF9A3C', '#FF7A2A'][i % 3], [Math.cos(a) * r, 0.5 + h / 2, Math.sin(a) * r], 'glow');
-      }
+      p.lights.push({ key: 'eld', at: [0, 1, 0], power: 1.1, reach: 5 });
+      p.moving({ key: 'eld', pivot: [0, 0.48, 0], show: [0, 1] }, () => {
+        for (let i = 0; i < 7; i++) {
+          const a = i * 2.4;
+          const r = i ? w * 0.13 : 0;
+          const h = i ? 0.26 + (i % 3) * 0.07 : 0.5;
+          p.add(new THREE.ConeGeometry(0.075, h, 7), ['#FFD25E', '#FF9A3C', '#FF7A2A'][i % 3], [Math.cos(a) * r, 0.5 + h / 2, Math.sin(a) * r], 'glow');
+        }
+      });
       break;
     case 'deck-step':
       p.box('#8E7356', [w, 0.05, d], [0, 0.17, 0]);
       p.box('#6E5A42', [w - 0.08, 0.145, d - 0.05], [0, 0.073, 0]);
-      p.box(LIGHT, [w - 0.2, 0.012, 0.012], [0, 0.135, d / 2 - 0.02], 'glow');
+      addLight(p, [0, 0.12, d / 2 + 0.1], 0.2, 1.4, () => p.box(LIGHT, [w - 0.2, 0.012, 0.012], [0, 0.135, d / 2 - 0.02], 'glow'));
       break;
     case 'stepping-stones': {
       const count = Math.max(2, Math.round(d / 0.72));
@@ -1029,7 +1194,7 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     }
     case 'garden-light':
       p.tube(DARK, 0.035, 0.035, 0.5, [0, 0.25, 0], 'metal');
-      p.tube(LIGHT, 0.034, 0.034, 0.07, [0, 0.53, 0], 'glow');
+      addLight(p, [0, 0.52, 0], 0.4, 2.6, () => p.tube(LIGHT, 0.034, 0.034, 0.07, [0, 0.53, 0], 'glow'));
       p.tube(DARK, 0.075, 0.075, 0.02, [0, 0.575, 0], 'metal');
       break;
     case 'boulder':
@@ -1068,13 +1233,50 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
  * All furniture on one level as a handful of meshes, one for each kind of surface, so a fully
  * furnished house stays as quick to draw as an empty one.
  */
-export function buildFurnishings(items: PlacedFurnishing[], baseY: number, ceiling: number): THREE.Group {
-  return mergePieces(
-    items.map((item) => ({
-      piece: buildPiece(item, ceiling),
-      place: new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y),
-    }))
-  );
+export function buildFurnishings(
+  items: PlacedFurnishing[],
+  baseY: number,
+  ceiling: number,
+  /** Set when lamps, doors and the like can be operated, see `getThingId` */
+  level?: string,
+  /** Height up to the roof, where there is no flat ceiling */
+  getCeiling?: (item: PlacedFurnishing) => number
+): THREE.Group {
+  const fixed: { piece: Piece; place: THREE.Matrix4 }[] = [];
+  const things = new THREE.Group();
+  for (const item of items) {
+    const whole = buildPiece(item, getCeiling?.(item) ?? ceiling, ceiling);
+    const place = new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y);
+    const rest = new Piece();
+    const moving = new Map<Move, Piece>();
+    for (const part of whole.parts) {
+      if (part.move && level) {
+        const piece = moving.get(part.move) ?? new Piece();
+        piece.parts.push(part);
+        moving.set(part.move, piece);
+      } else if (!part.move?.show) rest.parts.push(part);
+    }
+    fixed.push({ piece: rest, place });
+    if (!level) continue;
+    const starts = new Map(getThings(item, ceiling).map((t) => [t.key, t.start]));
+    for (const [move, piece] of moving) {
+      const part = mergePieces([{ piece, place: new THREE.Matrix4() }]);
+      markMoving(part, getThingId(level, item, move.key), mountMove(part, move), starts.get(move.key));
+      const frame = new THREE.Group();
+      frame.applyMatrix4(place);
+      frame.add(part);
+      things.add(frame);
+    }
+    for (const light of whole.lights) {
+      const source = new THREE.Object3D();
+      source.position.set(...light.at).applyMatrix4(place);
+      markLight(source, { id: getThingId(level, item, light.key), power: light.power, reach: light.reach });
+      things.add(source);
+    }
+  }
+  const group = mergePieces(fixed);
+  if (things.children.length > 0) group.add(things);
+  return group;
 }
 
 /** Shelves up to a sloping ceiling: the part that stands with the walls, and the part up in the roof */

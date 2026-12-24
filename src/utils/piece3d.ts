@@ -6,19 +6,59 @@ export type Vec3 = [number, number, number];
 /** Surface of a shape. `leaf` varies its colour a little and is darker underneath. */
 export type Finish = 'matte' | 'leaf' | 'gloss' | 'metal' | 'glass' | 'glow';
 
+/** How a part of a piece moves when its thing goes from off or shut (0) to on or open (1) */
+export interface Move {
+  /** Key of the thing in `things.ts` */
+  key: string;
+  /** Point that stays in place when the part turns or grows */
+  pivot?: Vec3;
+  /** Radians around each axis when open */
+  turn?: Vec3;
+  /** Meters to move when open. With `rise` the height comes last, once the part has slid out. */
+  shift?: Vec3;
+  rise?: number;
+  /** Size when open, 1 is unchanged */
+  grow?: Vec3;
+  /** The part comes into being, or goes away, between these two positions */
+  show?: [number, number];
+  hide?: [number, number];
+  /** Lampshade or other surface that shines when it is on */
+  shine?: boolean;
+}
+
+export interface Light {
+  key: string;
+  at: Vec3;
+  /** Brightness, 1 is an ordinary ceiling lamp */
+  power: number;
+  /** Meters that the light reaches */
+  reach: number;
+}
+
 /**
  * Collects simple coloured shapes for one piece of furniture. The piece stands with its middle at
  * the origin, its back towards -z and its front towards +z.
  */
 export class Piece {
-  readonly parts: { geometry: THREE.BufferGeometry; color: string; finish: Finish }[] = [];
+  readonly parts: { geometry: THREE.BufferGeometry; color: string; finish: Finish; move?: Move }[] = [];
+  /** Lights that burn while the thing with the same key is on */
+  readonly lights: Light[] = [];
+  private move?: Move;
+
+  /** Shapes added by `draw` follow a thing that can be operated */
+  moving(move: Move, draw: () => void) {
+    const before = this.move;
+    this.move = move;
+    draw();
+    this.move = before;
+  }
 
   add(geometry: THREE.BufferGeometry, color: string, at: Vec3, finish: Finish = 'matte', turn: Vec3 = [0, 0, 0]) {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry;
     flat.applyMatrix4(
       new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...turn)).setPosition(...at)
     );
-    this.parts.push({ geometry: flat, color, finish });
+    this.parts.push({ geometry: flat, color, finish, move: this.move });
   }
   box(color: string, size: Vec3, at: Vec3, finish?: Finish, turn?: Vec3) {
     this.add(new THREE.BoxGeometry(...size), color, at, finish, turn);
@@ -81,7 +121,7 @@ export class Piece {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-    this.parts.push({ geometry, color, finish: 'leaf' });
+    this.parts.push({ geometry, color, finish: 'leaf', move: this.move });
   }
   /** Low-detail speck, for the many small flowers and seed heads */
   speck(color: string, radius: number, at: Vec3, scale: Vec3 = [1, 1, 1]) {
@@ -161,4 +201,35 @@ export function mergePieces(entries: { piece: Piece; place: THREE.Matrix4 }[]): 
     group.add(mesh);
   }
   return group;
+}
+
+const ramp = (value: number, [from, to]: [number, number]) => Math.min(1, Math.max(0, (value - from) / (to - from)));
+
+/** Hangs a part on its pivot and returns what puts it in place, from 0 to 1 */
+export function mountMove(part: THREE.Object3D, move: Move): (value: number) => void {
+  const { pivot = [0, 0, 0], turn, shift, rise, grow, show, hide, shine } = move;
+  const glowing: THREE.MeshStandardMaterial[] = [];
+  part.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.translate(-pivot[0], -pivot[1], -pivot[2]);
+    if (!shine) return;
+    (o.material as THREE.Material).dispose();
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: 0xffd9a0 });
+    o.material = material;
+    glowing.push(material);
+  });
+  return (value) => {
+    const slid = rise ? ramp(value, [0, 0.75]) : value;
+    part.position.set(
+      pivot[0] + (shift?.[0] ?? 0) * slid,
+      pivot[1] + (shift?.[1] ?? 0) * slid + (rise ?? 0) * ramp(value, [0.75, 0.9]),
+      pivot[2] + (shift?.[2] ?? 0) * slid
+    );
+    if (turn) part.rotation.set(turn[0] * value, turn[1] * value, turn[2] * value);
+    const size = (show ? ramp(value, show) : 1) * (hide ? 1 - ramp(value, hide) : 1);
+    part.visible = size > 0.01;
+    const k = Math.max(0.01, size);
+    part.scale.set(...((grow ?? [1, 1, 1]).map((g) => (1 + (g - 1) * value) * k) as Vec3));
+    for (const m of glowing) m.emissiveIntensity = value * 1.15;
+  };
 }

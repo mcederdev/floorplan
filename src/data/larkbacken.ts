@@ -74,6 +74,7 @@ const ROOMS: Record<string, Entry[]> = {
     ['bookcase', 8.3, 2.64, 's', 1.2],
     ['armchair', 7.55, 3.45, 's', undefined, undefined, RUST],
     ['floor-lamp', 6.75, 3.15, 's', 0.32],
+    ['pendant', 7.9, 5.0, 's', 0.5],
   ],
   'vl2-bath': [
     // Under the roof window, with the door and the way to the basins free
@@ -86,11 +87,13 @@ const ROOMS: Record<string, Entry[]> = {
   ],
   'vl2-hall': [
     ['rug', 4.6, 1.2, 'n', 0.8, 1.6, SAND],
+    ['pendant', 4.6, 1.2, 's', 0.36],
   ],
   'vl2-gallery': [
     // A place to read by the window
     ['armchair', 9.02, 1.75, 'w', undefined, undefined, OCHRE],
     ['side-table', 8.35, 2.08, 'w', 0.36],
+    ['pendant', 8.9, 1.6, 's', 0.32],
     ['picture', 7.65, 2.22, 'n', 0.7, undefined, NAVY],
   ],
   'vl2-bed': [
@@ -106,14 +109,15 @@ const ROOMS: Record<string, Entry[]> = {
     // Two desks face to face, at right angles to the window
     ['desk', 8.72, 3.43, 'n', 1.4, 0.7],
     ['desk', 8.72, 4.19, 's', 1.4, 0.7],
-    ['desk-screen', 8.72, 3.81, 's', 1.4],
+    ['desk-screen', 8.68, 3.81, 's', 1.3],
     ['desk-chair', 8.72, 2.86, 's'],
     ['desk-chair', 8.72, 4.76, 'n'],
     ['bookcase', 7.55, 2.54, 's', 0.9],
     // The sofa unfolds to a bed for two in the free half of the room
-    ['sofa-bed', 5.36, 4.25, 'e', 2.0],
+    // Far enough from the glass for the slats to pass when the bed is made
+    ['sofa-bed', 5.36, 4.1, 'e', 2.0],
     ['rug', 6.3, 4.1, 'e', 2.0, 1.4, INK],
-    ['picture', 4.88, 4.25, 'e', 1.1, undefined, RUST],
+    ['picture', 4.88, 4.1, 'e', 1.1, undefined, RUST],
     ['pendant', 6.6, 3.8, 's', 0.4],
   ],
 };
@@ -193,7 +197,7 @@ const HOUSE: HouseProject = {
   facadeMaterial: 'natural-wood',
   roofColor: '#33363A',
   trimColor: '#22252A',
-  updatedAt: '2026-12-24T22:00:00Z',
+  updatedAt: '2026-12-24T23:30:00Z',
   rooms: [
     // === PLAN 1 ===
     {
@@ -209,8 +213,8 @@ const HOUSE: HouseProject = {
       openPlanSides: ['west'],
       openings: [
         // Från golv till tak på var sida om tv:n
-        { id: 'vl-op-1', side: 'east', type: 'window', offset: 0.6, width: 0.7, sill: 0, head: 2.3 },
-        { id: 'vl-op-2', side: 'east', type: 'window', offset: 3.95, width: 0.7, sill: 0, head: 2.3 },
+        { id: 'vl-op-1', side: 'east', type: 'window', offset: 0.6, width: 0.7, sill: 0, head: 2.3, cover: 'roller' },
+        { id: 'vl-op-2', side: 'east', type: 'window', offset: 3.95, width: 0.7, sill: 0, head: 2.3, cover: 'roller' },
       ],
     },
     {
@@ -227,7 +231,7 @@ const HOUSE: HouseProject = {
       openings: [
         // Lågt och långt fönster mellan bänkskivan och väggskåpen
         { id: 'vl-op-3', side: 'west', type: 'window', offset: 1.25, width: 2.7, sill: 1.0, head: 1.4 },
-        { id: 'vl-op-4', side: 'south', type: 'window', offset: 1.1, width: 2.2, sill: 0, head: 2.3 },
+        { id: 'vl-op-4', side: 'south', type: 'window', offset: 1.1, width: 2.2, sill: 0, head: 2.3, cover: 'slats' },
       ],
     },
     {
@@ -242,7 +246,7 @@ const HOUSE: HouseProject = {
       floorFinish: 'stone',
       openings: [
         { id: 'vl-op-5', side: 'north', type: 'front-door', offset: 0.1, width: 0.95 },
-        { id: 'vl-op-6', side: 'east', type: 'window', offset: 1.05, width: 0.9 },
+        { id: 'vl-op-6', side: 'east', type: 'window', offset: 1.05, width: 0.9, cover: 'roller' },
         // Rakt fram från ytterdörren, med sikt genom huset till trädgården
         { id: 'vl-op-7', side: 'south', type: 'arch', offset: 0.55, width: 1.6 },
         { id: 'vl-op-8', side: 'west', type: 'pocket-door', offset: 1.3, width: 0.8, pocket: 'start' },
@@ -259,7 +263,7 @@ const HOUSE: HouseProject = {
       depth: 2.4,
       floorFinish: 'tile',
       openings: [
-        { id: 'vl-op-9', side: 'north', type: 'window', offset: 0.15, width: 0.4, sill: 1.6, head: 2.1 },
+        { id: 'vl-op-9', side: 'north', type: 'window', offset: 0.15, width: 0.4, sill: 1.6, head: 2.1, cover: 'roller' },
       ],
     },
     {
@@ -274,7 +278,7 @@ const HOUSE: HouseProject = {
       floorFinish: 'tile',
       openings: [
         { id: 'vl-op-10', side: 'west', type: 'front-door', offset: 0.95, width: 0.9 },
-        { id: 'vl-op-11', side: 'north', type: 'window', offset: 0.95, width: 0.7, sill: 1.1 },
+        { id: 'vl-op-11', side: 'north', type: 'window', offset: 0.95, width: 0.7, sill: 1.1, cover: 'roller' },
         { id: 'vl-op-12', side: 'south', type: 'pocket-door', offset: 0.2, width: 0.85, pocket: 'end' },
       ],
     },
@@ -292,7 +296,7 @@ const HOUSE: HouseProject = {
       floorFinish: 'tile',
       openings: [
         // Över badkaret
-        { id: 'vl2-op-1', side: 'west', type: 'window', offset: 0.35, width: 1.2, sill: 1.1, head: 2.1 },
+        { id: 'vl2-op-1', side: 'west', type: 'window', offset: 0.35, width: 1.2, sill: 1.1, head: 2.1, cover: 'roller' },
         { id: 'vl2-op-2', side: 'east', type: 'pocket-door', offset: 0.25, width: 0.8, pocket: 'end' },
       ],
     },
@@ -307,7 +311,7 @@ const HOUSE: HouseProject = {
       depth: 2.3,
       floorFinish: 'oak',
       openPlanSides: ['east'],
-      openings: [{ id: 'vl2-op-3', side: 'north', type: 'window', offset: 0.25, width: 0.9 }],
+      openings: [{ id: 'vl2-op-3', side: 'north', type: 'window', offset: 0.25, width: 0.9, cover: 'roller' }],
     },
     {
       id: 'vl2-gallery',
@@ -321,7 +325,7 @@ const HOUSE: HouseProject = {
       floorFinish: 'oak',
       openSides: ['north'],
       openPlanSides: ['west'],
-      openings: [{ id: 'vl2-op-4', side: 'east', type: 'window', offset: 0.25, width: 0.9, sill: 1.1 }],
+      openings: [{ id: 'vl2-op-4', side: 'east', type: 'window', offset: 0.25, width: 0.9, sill: 1.1, cover: 'roller' }],
     },
     {
       id: 'vl2-bed',
@@ -335,8 +339,8 @@ const HOUSE: HouseProject = {
       floorFinish: 'oak',
       openings: [
         { id: 'vl2-op-5', side: 'north', type: 'pocket-door', offset: 3.95, width: 0.8, pocket: 'start' },
-        { id: 'vl2-op-6', side: 'south', type: 'sliding-door', offset: 2.1, width: 1.8 },
-        { id: 'vl2-op-7', side: 'west', type: 'window', offset: 2.05, width: 0.85 },
+        { id: 'vl2-op-6', side: 'south', type: 'sliding-door', offset: 2.1, width: 1.8, cover: 'slats', coverStack: 'start' },
+        { id: 'vl2-op-7', side: 'west', type: 'window', offset: 2.05, width: 0.85, cover: 'roller' },
       ],
     },
     {
@@ -351,8 +355,8 @@ const HOUSE: HouseProject = {
       floorFinish: 'oak',
       openings: [
         { id: 'vl2-op-8', side: 'north', type: 'pocket-door', offset: 0.6, width: 0.8, pocket: 'end' },
-        { id: 'vl2-op-9', side: 'south', type: 'sliding-door', offset: 1.3, width: 1.8 },
-        { id: 'vl2-op-10', side: 'east', type: 'window', offset: 0.7, width: 1.6, sill: 0.9 },
+        { id: 'vl2-op-9', side: 'south', type: 'sliding-door', offset: 1.3, width: 1.8, cover: 'slats' },
+        { id: 'vl2-op-10', side: 'east', type: 'window', offset: 0.7, width: 1.6, sill: 0.9, cover: 'roller' },
       ],
     },
   ],
@@ -375,7 +379,7 @@ const HOUSE: HouseProject = {
     },
   ],
   glassWalls: [
-    { id: 'vl-glasvagg', label: 'Glasvägg', x: 5.2, y: 7.4, width: 3.8, facing: 'south', pocket: 'west', pocketWidth: 1.4, panels: 3 },
+    { id: 'vl-glasvagg', label: 'Glasvägg', x: 5.2, y: 7.4, width: 3.8, facing: 'south', pocket: 'west', pocketWidth: 1.4, panels: 3, slats: true },
   ],
   skylights: [
     { id: 'vl-tf-bad', x: 0.5, y: 0.75, width: 0.94, depth: 1.1 },

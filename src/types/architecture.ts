@@ -39,6 +39,10 @@ export interface Opening {
   head?: number;
   /** Pocket doors: the end of the opening where the door slides into the wall, `start` is west or north */
   pocket?: 'start' | 'end';
+  /** Windows and sliding doors: roller blind or vertical slats on the inside */
+  cover?: 'roller' | 'slats';
+  /** End where the slats are gathered, `start` is west or north. Keep that piece of wall free. */
+  coverStack?: 'start' | 'end';
 }
 
 export type FurnishingKind =
@@ -263,6 +267,8 @@ export interface GlassWall {
   pocket: 'west' | 'east';
   pocketWidth: number;
   panels: number;
+  /** Vertical slats on the inside, gathered in front of the pocket */
+  slats?: boolean;
 }
 
 /** Roof window, given as its outline seen from above */
