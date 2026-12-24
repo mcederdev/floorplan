@@ -73,8 +73,9 @@ const BJORKHAGEN = furnishBjorkhagen({
         { id: 'op-6', side: 'south', type: 'front-door', offset: 0.95, width: 1.1 },
         // Smalt ljusinsläpp bredvid dörren
         { id: 'op-6b', side: 'south', type: 'window', offset: 2.2, width: 0.6, sill: 0, head: 2.15 },
-        { id: 'op-7', side: 'west', type: 'door', offset: 3.55, width: 0.9 },
-        { id: 'op-8', side: 'north', type: 'door', offset: 1.2, width: 1.1 },
+        { id: 'op-7', side: 'west', type: 'pocket-door', offset: 3.55, width: 0.9, pocket: 'end' },
+        // Mindre valv till Allrum, i samma stil som det mot köket
+        { id: 'op-8', side: 'north', type: 'arch', offset: 0.95, width: 1.6 },
         // Stort öppet valv direkt mellan Entré / Hall och Kök & Matplats
         { id: 'op-8b', side: 'east', type: 'arch', offset: 1.55, width: 2.1 },
       ],
@@ -106,7 +107,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 2.8,
       floorFinish: 'oak',
       openings: [
-        { id: 'op-12', side: 'east', type: 'door', offset: 1.5, width: 0.9 },
+        { id: 'op-12', side: 'east', type: 'pocket-door', offset: 1.5, width: 0.9, pocket: 'start' },
         { id: 'op-12b', side: 'west', type: 'window', offset: 1.45, width: 1.0 },
       ],
     },
@@ -139,7 +140,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 2.4,
       floorFinish: 'tile',
       openings: [
-        { id: 'op-16', side: 'east', type: 'door', offset: 0.8, width: 0.8 },
+        { id: 'op-16', side: 'east', type: 'pocket-door', offset: 0.97, width: 0.8, pocket: 'start' },
         // Högt sittande fönster längs hela väggen, över badkaret
         { id: 'op-17', side: 'west', type: 'window', offset: 0.1, width: 2.2, sill: 1.5, head: 1.9 },
       ],
@@ -155,7 +156,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 3.2,
       floorFinish: 'oak',
       openings: [
-        { id: 'op-18', side: 'east', type: 'door', offset: 1.55, width: 0.9 },
+        { id: 'op-18', side: 'east', type: 'pocket-door', offset: 1.55, width: 0.9, pocket: 'start' },
         { id: 'op-19', side: 'west', type: 'window', offset: 0.35, width: 1.2 },
         { id: 'op-19b', side: 'north', type: 'window', offset: 1.2, width: 1.6 },
       ],
@@ -191,8 +192,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       openings: [
         // Skjutdörr ut på balkongen
         { id: 'op2-1', side: 'south', type: 'sliding-door', offset: 1.85, width: 1.8 },
-        { id: 'op2-4b', side: 'east', type: 'door', offset: 1.9, width: 0.9 },
-        { id: 'op2-4', side: 'west', type: 'door', offset: 0.9, width: 0.9 },
+        { id: 'op2-4b', side: 'east', type: 'pocket-door', offset: 1.9, width: 0.9, pocket: 'end' },
+        { id: 'op2-4', side: 'west', type: 'pocket-door', offset: 0.9, width: 0.9, pocket: 'end' },
       ],
     },
     {
@@ -208,6 +209,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       glassWallSides: ['east'],
       openings: [
         { id: 'op2-9', side: 'north', type: 'window', offset: 0.25, width: 1.3 },
+        // Glasdörr i glasvägg som öppnas utåt, så att den alltid går att trycka upp inifrån
         { id: 'op2-7', side: 'east', type: 'door', offset: 1.15, width: 0.8 },
       ],
     },
@@ -240,7 +242,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       openSides: ['east'],
       openPlanSides: ['south'],
       openings: [
-        { id: 'op2-hall-bath', side: 'west', type: 'door', offset: 0.2, width: 0.85 },
+        { id: 'op2-hall-bath', side: 'west', type: 'pocket-door', offset: 0.15, width: 0.85, pocket: 'end' },
         { id: 'op2-hall-win', side: 'north', type: 'window', offset: 0.15, width: 1.0 },
       ],
     },
@@ -302,7 +304,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 3.3,
       floorFinish: 'oak',
       openings: [
-        { id: 'op2-16', side: 'north', type: 'door', offset: 1.4, width: 0.9 },
+        { id: 'op2-16', side: 'north', type: 'pocket-door', offset: 1.4, width: 0.9, pocket: 'start' },
         { id: 'op2-17', side: 'south', type: 'window', offset: 2.6, width: 2.4 },
       ],
     },

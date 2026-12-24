@@ -251,6 +251,27 @@ export function getOpeningWorldSegment(
   }
 }
 
+/** Extra room in the wall pocket beside the door leaf */
+const DOOR_POCKET_MARGIN = 0.05;
+
+/** The part of the wall that hides a pocket door, and which way the door slides into it */
+export function getDoorPocket(room: Room, op: Opening) {
+  const seg = getOpeningWorldSegment(room, op);
+  const [from, to] = seg.horizontal ? [seg.x1, seg.x2] : [seg.y1, seg.y2];
+  const width = to - from;
+  const start = seg.horizontal ? room.x : room.y;
+  const dir = (op.pocket ?? (from - start >= width + DOOR_POCKET_MARGIN ? 'start' : 'end')) === 'start' ? -1 : 1;
+  const length = width + DOOR_POCKET_MARGIN;
+  const [p0, p1] = dir < 0 ? [from - length, from] : [to, to + length];
+  return {
+    dir,
+    ...(seg.horizontal ? { x1: p0, x2: p1, y1: seg.y1, y2: seg.y1 } : { x1: seg.x1, x2: seg.x1, y1: p0, y2: p1 }),
+  };
+}
+
+/** A pocket door in a mirrored wall slides the other way */
+const flipPocket = (o: Opening) => (o.pocket ? { pocket: o.pocket === 'start' ? ('end' as const) : ('start' as const) } : {});
+
 /**
  * Plan outlines (world meters) of a corner stove: a pentagon with two sides along the
  * walls and a diagonal front. Shared by the 2D plan and the 3D model.
@@ -516,6 +537,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
         if (o.side === 'west') return { ...o, side: 'east' as WallSide };
         return {
           ...o,
+          ...flipPocket(o),
           offset: Number(Math.max(0.15, r.width - o.offset - o.width).toFixed(2)),
         };
       }),
@@ -591,6 +613,7 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
         if (o.side === 'south') return { ...o, side: 'north' as WallSide };
         return {
           ...o,
+          ...flipPocket(o),
           offset: Number(Math.max(0.15, r.depth - o.offset - o.width).toFixed(2)),
         };
       }),

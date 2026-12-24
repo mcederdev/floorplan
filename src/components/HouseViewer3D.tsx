@@ -42,6 +42,7 @@ import {
   getFireplaceShape,
   getFloorRooms,
   getMediaLayout,
+  getDoorPocket,
   getOpeningWorldSegment,
   getPorch,
   getRoofHeightAt,
@@ -381,6 +382,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [shadesDown, setShadesDown] = useState(false);
     const shadesDownRef = useRef(false);
     const shadesRef = useRef<THREE.Object3D[]>([]);
+    /** Pocket doors between the rooms: 0 closed, 1 inside the walls */
+    const [innerDoorsOpen, setInnerDoorsOpen] = useState(false);
+    const innerDoorsTargetRef = useRef(0);
+    const innerDoorsCurrentRef = useRef(0);
+    const innerDoorsRef = useRef<THREE.Object3D[]>([]);
     const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
@@ -578,6 +584,17 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 panels[i].position.x = panel.x + panel.width / 2;
               });
             }
+            if (!settled) renderDirty = true;
+          }
+
+          // Inner doors sliding in and out of the walls
+          const diffDoors = innerDoorsTargetRef.current - innerDoorsCurrentRef.current;
+          if (diffDoors !== 0) {
+            const settled = isSoftwareGl || Math.abs(diffDoors) < 0.003;
+            innerDoorsCurrentRef.current = settled
+              ? innerDoorsTargetRef.current
+              : innerDoorsCurrentRef.current + Math.max(-0.03, Math.min(0.03, diffDoors * 0.16));
+            for (const o of innerDoorsRef.current) o.position.x = o.userData.pocketSlide * innerDoorsCurrentRef.current;
             if (!settled) renderDirty = true;
           }
 
@@ -957,7 +974,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               target.add(chair);
             }
           } else if (room.type === 'bedroom') {
-            const hasNorthDoor = room.openings.some((o) => o.side === 'north' && o.type === 'door');
+            const hasNorthDoor = room.openings.some((o) => o.side === 'north' && (o.type === 'door' || o.type === 'pocket-door'));
             const hasNorthWin = room.openings.some((o) => o.side === 'north' && o.type === 'window');
             const hasEastWin = room.openings.some((o) => o.side === 'east' && o.type === 'window');
             if ((hasNorthDoor && hasEastWin) || (!hasNorthDoor && hasNorthWin)) {
@@ -1525,7 +1542,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             const mat = isExt ? extWallMat : intWallMat;
             const wallLen = side === 'north' || side === 'south' ? room.width : room.depth;
 
-            // Detect any 'arch' openings along this exact wall line across BOTH adjacent rooms so wall splits cleanly!
+            // Detect any 'arch' and 'pocket-door' openings along this exact wall line across BOTH adjacent rooms so wall splits cleanly!
             const isHorizWall = side === 'north' || side === 'south';
             const wallCoord =
               side === 'west'
@@ -1541,16 +1558,19 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
             // Holes in the wall: where along it, and their lower and upper edge
             const cuts: { from: number; to: number; y0: number; y1: number }[] = [];
+            let hasWideOpening = false;
             for (const rr of rooms) {
               for (const ao of rr.openings) {
-                if (ao.type !== 'arch') continue;
+                if (ao.type !== 'arch' && ao.type !== 'pocket-door') continue;
                 const aSeg = getOpeningWorldSegment(rr, ao);
                 if (aSeg.horizontal !== isHorizWall) continue;
                 const aCoord = isHorizWall ? aSeg.y1 : aSeg.x1;
                 if (Math.abs(aCoord - wallCoord) > 0.08) continue;
                 const a0 = Math.max(segStart, isHorizWall ? Math.min(aSeg.x1, aSeg.x2) : Math.min(aSeg.y1, aSeg.y2));
                 const a1 = Math.min(segEnd, isHorizWall ? Math.max(aSeg.x1, aSeg.x2) : Math.max(aSeg.y1, aSeg.y2));
-                if (a1 > a0 + 0.05) cuts.push({ from: a0, to: a1, y0: 0, y1: archH });
+                if (a1 <= a0 + 0.05) continue;
+                if (ao.type === 'arch') hasWideOpening = true;
+                cuts.push({ from: a0, to: a1, y0: 0, y1: ao.type === 'arch' ? archH : getOpeningHeights(ao).head });
               }
             }
             if (room.floor === 1) {
@@ -1558,10 +1578,14 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 if (w.facing !== side || Math.abs(w.y - wallCoord) > 0.08) continue;
                 const a0 = Math.max(segStart, w.x);
                 const a1 = Math.min(segEnd, w.x + w.width);
-                if (a1 > a0 + 0.05) cuts.push({ from: a0, to: a1, y0: 0, y1: GLASS_WALL_H });
+                if (a1 <= a0 + 0.05) continue;
+                hasWideOpening = true;
+                cuts.push({ from: a0, to: a1, y0: 0, y1: GLASS_WALL_H });
               }
             }
-            const open = cuts.length > 0;
+            // A wall with only pocket doors is still a whole wall with holes in it
+            const open = hasWideOpening;
+            const doorCuts = [...cuts].sort((a, b) => a.from - b.from);
             if (isExt) {
               for (const op of room.openings) {
                 if (op.side !== side || (op.type !== 'window' && op.type !== 'sliding-door')) continue;
@@ -1652,15 +1676,18 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 );
                 if (o1 > o0 + 0.05) {
                   const past = wallEnd + 0.016;
-                  addLining(
-                    OPPOSITE_SIDE[side],
-                    wallCoord,
-                    o0 === segStart ? o0 - past : o0,
-                    o1 === segEnd ? o1 + past : o1,
-                    baseY,
-                    ceilingH,
-                    target
-                  );
+                  const lineTo = o1 === segEnd ? o1 + past : o1;
+                  let lineFrom = o0 === segStart ? o0 - past : o0;
+                  const line = (from: number, to: number, y: number, h: number) => {
+                    if (to > from + 0.02) addLining(OPPOSITE_SIDE[side], wallCoord, from, to, baseY + y, h, target);
+                  };
+                  for (const { from, to, y1 } of doorCuts) {
+                    if (to < lineFrom || from > lineTo) continue;
+                    line(lineFrom, from, 0, ceilingH);
+                    line(Math.max(lineFrom, from), Math.min(lineTo, to), y1, ceilingH - y1);
+                    lineFrom = to;
+                  }
+                  line(lineFrom, lineTo, 0, ceilingH);
                   // The wall end shows inside when the other room goes on past it
                   const otherStart = isHorizWall ? other.x : other.y;
                   const otherEnd = otherStart + (isHorizWall ? other.width : other.depth);
@@ -1758,6 +1785,52 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 soffit.position.set(0, archH, 0);
                 archGroup.add(soffit);
                 target.add(archGroup);
+                continue;
+              }
+
+              if (op.type === 'pocket-door') {
+                const { head } = getOpeningHeights(op);
+                const { dir } = getDoorPocket(room, op);
+                // The room on the other side may have a thicker wall on this line
+                const mid = seg.horizontal ? ox : oz;
+                const behind = rooms.some((other) => {
+                  if (other.id === room.id) return false;
+                  const facing = OPPOSITE_SIDE[side];
+                  const line =
+                    (facing === 'east' ? other.width : facing === 'south' ? other.depth : 0) +
+                    (seg.horizontal ? other.y : other.x);
+                  const from = seg.horizontal ? other.x : other.y;
+                  const span = seg.horizontal ? other.width : other.depth;
+                  return (
+                    Math.abs(line - wallCoord) < 0.08 && mid > from && mid < from + span && isExteriorSide(other, facing, neighbours)
+                  );
+                });
+                const deep = Math.max(thick, behind ? wallThick : 0) + 0.05;
+                // Local x runs the other way along walls that go north to south
+                const slide = seg.horizontal ? dir : -dir;
+                const door = new THREE.Group();
+                door.position.set(ox, baseY, oz);
+                if (!seg.horizontal) door.rotation.y = Math.PI / 2;
+                const part = (w: number, h: number, d: number, x: number, y: number, mat: THREE.Material) => {
+                  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+                  mesh.position.set(x, y, 0);
+                  return mesh;
+                };
+                for (const jx of [-ow / 2, ow / 2]) door.add(part(0.06, head, deep, jx, head / 2, intCasingMat));
+                door.add(part(ow + 0.06, 0.06, deep, 0, head, intCasingMat));
+                // The slot that the door comes out of
+                door.add(part(0.064, head - 0.03, 0.056, (slide * ow) / 2, (head - 0.03) / 2, trimMat));
+
+                const leaf = new THREE.Group();
+                leaf.add(part(ow, head - 0.04, 0.04, slide * 0.02, (head - 0.04) / 2 + 0.01, innerDoorLeafMat));
+                // Flush pull, so that the whole door fits in the wall
+                const pull = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.044, 20), handleMat);
+                pull.rotation.x = Math.PI / 2;
+                pull.position.set(-slide * (ow / 2 - 0.1), 1.02, 0);
+                leaf.add(pull);
+                leaf.userData.pocketSlide = slide * ow;
+                door.add(leaf);
+                target.add(door);
                 continue;
               }
 
@@ -3084,6 +3157,13 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       houseGroup.add(roofGroup);
       roofGroupRef.current = roofGroup;
 
+      innerDoorsRef.current = [];
+      houseGroup.traverse((o) => {
+        if (o.userData.pocketSlide === undefined) return;
+        o.position.x = o.userData.pocketSlide * innerDoorsCurrentRef.current;
+        innerDoorsRef.current.push(o);
+      });
+
       shadesRef.current = [];
       houseGroup.traverse((o) => {
         if (!o.userData.shade) return;
@@ -3171,6 +3251,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     }, [shadesDown]);
 
     useEffect(() => {
+      innerDoorsTargetRef.current = innerDoorsOpen ? 1 : 0;
+      requestRenderRef.current();
+    }, [innerDoorsOpen]);
+
+    useEffect(() => {
       glassTargetRef.current = glassPct / 100;
       requestRenderRef.current();
     }, [glassPct]);
@@ -3187,6 +3272,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       x: glassX,
       width: Math.max(...glassRow.map((w) => w.x + w.width)) - glassX,
     };
+    const hasPocketDoors = project.rooms.some((r) => r.openings.some((o) => o.type === 'pocket-door'));
     const hasShading = Boolean(
       (project.shading?.glassWalls && glassWall) ||
         (project.shading?.skylights && project.skylights?.length) ||
@@ -3490,6 +3576,26 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               >
                 Öppen
               </button>
+            </div>
+          )}
+
+          {hasPocketDoors && (
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-[#FFFFFF] border border-[#DADDE2] shadow-sm">
+              <span className="pl-2 pr-1 text-[11px] font-medium text-[#555B66] whitespace-nowrap">
+                Innerdörrar
+              </span>
+              {[false, true].map((open) => (
+                <button
+                  key={String(open)}
+                  onClick={() => setInnerDoorsOpen(open)}
+                  aria-pressed={innerDoorsOpen === open}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md cursor-pointer transition-colors ${
+                    innerDoorsOpen === open ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#F0F2F5]'
+                  }`}
+                >
+                  {open ? 'Öppna' : 'Stängda'}
+                </button>
+              ))}
             </div>
           )}
 

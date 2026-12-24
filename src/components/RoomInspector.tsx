@@ -12,7 +12,10 @@ import {
   type RoomType,
   type WallSide,
 } from '../types/architecture';
-import { calcRoomArea, getOpeningHeights, makeId } from '../utils/geometry';
+import { calcRoomArea, getDoorPocket, getOpeningHeights, makeId } from '../utils/geometry';
+
+/** Openings between rooms, which can be swapped for each other */
+const INNER_OPENINGS: OpeningType[] = ['door', 'pocket-door', 'arch'];
 
 interface RoomInspectorProps {
   room: Room;
@@ -268,6 +271,35 @@ export function RoomInspector({
                         className="w-full px-1.5 py-1 bg-white border border-[#DADDE2] rounded font-mono-tabular text-[#17191D]"
                       />
                     </label>
+                    {INNER_OPENINGS.includes(op.type) && (
+                      <label className={op.type === 'pocket-door' ? 'col-span-2' : 'col-span-3'}>
+                        <span className="block text-[#555B66]">Typ</span>
+                        <select
+                          value={op.type}
+                          onChange={(e) => handleChangeOpening(op, { type: e.target.value as OpeningType })}
+                          className="w-full px-1 py-1 bg-white border border-[#DADDE2] rounded text-[#17191D]"
+                        >
+                          {INNER_OPENINGS.map((type) => (
+                            <option key={type} value={type}>
+                              {OPENING_TYPE_LABELS[type]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {op.type === 'pocket-door' && (
+                      <label title="Väggen måste vara fri minst lika långt som dörren är bred">
+                        <span className="block text-[#555B66]">Skjuts åt</span>
+                        <select
+                          value={getDoorPocket(room, op).dir < 0 ? 'start' : 'end'}
+                          onChange={(e) => handleChangeOpening(op, { pocket: e.target.value as Opening['pocket'] })}
+                          className="w-full px-1 py-1 bg-white border border-[#DADDE2] rounded text-[#17191D]"
+                        >
+                          <option value="start">{op.side === 'north' || op.side === 'south' ? 'Väster' : 'Norr'}</option>
+                          <option value="end">{op.side === 'north' || op.side === 'south' ? 'Öster' : 'Söder'}</option>
+                        </select>
+                      </label>
+                    )}
                     {op.type === 'window' &&
                       ([
                         ['sill', 'Underkant (m)'],

@@ -83,11 +83,8 @@ const ROOMS: Record<string, Entry[]> = {
     ['console', 6.18, 14.2, 'w', 1.2],
     ['mirror', 6.31, 14.2, 'w', 0.7],
     ['coat-rack', 3.58, 15.4, 'e', 1.0],
-    ['plant', 6.05, 9.55, 'w', 0.42],
-    ['picture', 6.31, 10.2, 'w', 0.6, undefined, NAVY],
-    ['picture', 3.49, 10.0, 'e', 0.8, undefined, RUST],
+    ['picture', 6.31, 10.0, 'w', 0.6, undefined, NAVY],
     ['picture', 3.49, 12.2, 'e', 0.6, undefined, SAGE],
-    ['picture', 3.49, 14.25, 'e', 0.6, undefined, OCHRE],
     ['pendant', 4.9, 11.0, 's', 0.5],
     ['pendant', 4.9, 14.0, 's', 0.5],
   ],
@@ -124,10 +121,9 @@ const ROOMS: Record<string, Entry[]> = {
     ['sofa', 5.77, 5.4, 'w', 1.9, 0.92, NAVY],
     ['plant', 6.05, 4.0, 'w', 0.4],
     // Hooks for towels inside the door from the pool
-    ['coat-rack', 4.17, 4.68, 'e', 0.9],
+    ['coat-rack', 4.17, 6.45, 'e', 0.8],
     ['side-table', 6.0, 6.62, 'w', 0.4],
     ['bookcase', 6.15, 7.9, 'w', 1.6],
-    ['picture', 4.08, 6.75, 'e', 0.9, undefined, NAVY],
     ['pendant', 5.2, 5.4, 's', 0.5],
     ['pendant', 5.2, 8.0, 's', 0.35],
   ],
@@ -185,7 +181,7 @@ const ROOMS: Record<string, Entry[]> = {
     ['side-table', 5.05, 9.2, 's', 0.36],
     ['curtain', 5.15, 14.2, 'n', 2.4, undefined, '#D5DAD2'],
     ['plant', 2.72, 9.2, 's', 0.4],
-    ['picture', 6.32, 12.7, 'w', 0.8, undefined, OCHRE],
+    ['picture', 6.32, 13.2, 'w', 0.8, undefined, OCHRE],
   ],
   'vb2-sauna': [
     ['sauna-bench', 1.12, 8.28, 'n', 1.92],
@@ -206,13 +202,13 @@ const ROOMS: Record<string, Entry[]> = {
   'vb2-bath-hall': [
     ['rug', 7.1, 9.0, 'n', 0.75, 1.4, SAND],
     ['plant', 7.4, 8.05, 's', 0.34],
-    ['coat-rack', 6.57, 9.35, 'e', 0.6, 0.18],
   ],
   'vb2-loft-w': [
     ['rug', 7.1, 12.0, 'n', 0.8, 3.4, SAND],
-    ['console', 6.64, 13.0, 'e', 1.2, 0.28],
-    ['picture', 6.48, 13.0, 'e', 0.8, undefined, RUST],
-    ['picture', 6.48, 10.35, 'e', 0.5, undefined, SAGE],
+    ['console', 6.64, 13.1, 'e', 1.2, 0.28],
+    ['picture', 6.48, 13.1, 'e', 0.8, undefined, RUST],
+    // Between the wall pockets of the two doors
+    ['coat-rack', 6.57, 10.24, 'e', 0.6, 0.18],
   ],
   'vb2-loft': [
     // Room to walk between the sofa and the sliding door
@@ -225,7 +221,6 @@ const ROOMS: Record<string, Entry[]> = {
   ],
   'vb2-corridor': [
     ['rug', 14.4, 10.5, 's', 5.8, 0.75, SAND],
-    ['picture', 11.7, 11.02, 'n', 0.6, undefined, SAGE],
     ['picture', 13.95, 11.02, 'n', 0.6, undefined, RUST],
     ['picture', 14.95, 11.02, 'n', 0.6, undefined, OCHRE],
     ['picture', 15.95, 11.02, 'n', 0.6, undefined, NAVY],

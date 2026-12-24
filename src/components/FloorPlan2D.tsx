@@ -44,6 +44,7 @@ import {
   getVoidGlazing,
   hasDiningArea,
   isTerraceSouth,
+  getDoorPocket,
   getOpeningWorldSegment,
   getRoomFillColor,
   hasSecondFloor,
@@ -268,7 +269,7 @@ function renderStandardFurniture(room: Room, sx: number, sy: number, sw: number,
       </g>
     );
   } else if (room.type === 'bedroom') {
-    const hasNorthDoor = room.openings.some((o) => o.side === 'north' && o.type === 'door');
+    const hasNorthDoor = room.openings.some((o) => o.side === 'north' && (o.type === 'door' || o.type === 'pocket-door'));
     const hasNorthWin = room.openings.some((o) => o.side === 'north' && o.type === 'window');
     const hasEastWin = room.openings.some((o) => o.side === 'east' && o.type === 'window');
     // 120 × 200 cm bed placed strictly clear of all doors & windows
@@ -354,7 +355,7 @@ function renderStandardFurniture(room: Room, sx: number, sy: number, sw: number,
       );
     }
   } else if (room.type === 'wc') {
-    const hasNorthDoor = room.openings.some((o) => o.side === 'north' && o.type === 'door');
+    const hasNorthDoor = room.openings.some((o) => o.side === 'north' && (o.type === 'door' || o.type === 'pocket-door'));
     elements.push(
       <g key="wc" opacity="0.88">
         <ellipse
@@ -566,6 +567,29 @@ function renderOpeningSymbol(room: Room, op: Opening, isExterior: boolean) {
             <line x1={x2 - 4.5} y1={y2} x2={x2 + 4.5} y2={y2} stroke="#2C313A" strokeWidth={1.8} />
           </>
         )}
+      </g>
+    );
+  }
+
+  if (op.type === 'pocket-door') {
+    // Drawn a third closed, with the rest of the door in its pocket
+    const pocket = getDoorPocket(room, op);
+    const [p0, p1] = seg.horizontal ? [pocket.x1 * SCALE, pocket.x2 * SCALE] : [pocket.y1 * SCALE, pocket.y2 * SCALE];
+    const inner = pocket.dir < 0 ? p1 : p0;
+    const tip = inner - pocket.dir * len * 0.34;
+    const back = tip + pocket.dir * len;
+    const along = (from: number, to: number) =>
+      seg.horizontal ? { x1: from, x2: to, y1, y2: y1 } : { x1, x2: x1, y1: from, y2: to };
+    const jamb = (at: number) =>
+      seg.horizontal ? { x1: at, x2: at, y1: y1 - 4, y2: y1 + 4 } : { x1: x1 - 4, x2: x1 + 4, y1: at, y2: at };
+    return (
+      <g key={op.id}>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#FBFCFD" strokeWidth={wallStroke + 2} />
+        <line {...along(p0, p1)} stroke="#30343B" strokeWidth={wallStroke + 2.5} />
+        <line {...along(p0 + 1.2, p1 - 1.2)} stroke="#FBFCFD" strokeWidth={wallStroke} />
+        <line {...along(tip, back)} stroke="#B08A5B" strokeWidth={2.4} />
+        <line {...jamb(seg.horizontal ? x1 : y1)} stroke="#2C313A" strokeWidth={1.4} />
+        <line {...jamb(seg.horizontal ? x2 : y2)} stroke="#2C313A" strokeWidth={1.4} />
       </g>
     );
   }
