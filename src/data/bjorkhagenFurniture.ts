@@ -27,7 +27,7 @@ const GREY = '#7F8486';
 
 const ROOMS: Record<string, Entry[]> = {
   'vb-kitchen': [
-    // South wall: tall units, then the worktop under the window and into the corner
+    // South wall: tall units, then the worktop with a low window and wall cabinets above it, into the corner
     ['fridge', 6.86, 15.74, 'n'],
     ['freezer', 7.46, 15.74, 'n'],
     ['oven-tower', 8.06, 15.74, 'n'],
@@ -35,7 +35,7 @@ const ROOMS: Record<string, Entry[]> = {
     ['dishwasher', 8.66, 15.76, 'n'],
     ['sink', 9.36, 15.76, 'n'],
     ['cabinet', 9.93, 15.76, 'n', 0.34],
-    ['wall-cabinet', 10.62, 15.89, 'n', 0.9],
+    ['wall-cabinet', 9.73, 15.89, 'n', 2.74],
     // The other leg of the L, a worktop towards the living room
     ['worktop', 10.6, 14.01, 'w', 2.82, 1.0],
     ['wine-fridge', 10.42, 12.92, 'n', 0.6, 0.6],
@@ -58,18 +58,17 @@ const ROOMS: Record<string, Entry[]> = {
     ['picture', 6.5, 9.9, 'e', 0.7, undefined, SAGE],
   ],
   'vb-living': [
-    ['picture', 11.75, 16.04, 'n', 0.6, undefined, RUST],
     // A seat by the fire
     ['armchair', 16.3, 9.2, 'e', undefined, undefined, RUST],
     ['side-table', 16.3, 9.85, 'e', 0.38],
     // Reading corner in the calm part of the room
-    ['bookcase', 13.15, 15.9, 'n', 1.7],
-    ['bookcase', 14.87, 15.9, 'n', 1.7],
+    ['bookcase', 13.5, 15.9, 'n', 1.7],
+    ['bookcase', 15.22, 15.9, 'n', 1.7],
     ['round-rug', 14.0, 13.9, 's', 2.8, 2.8, INK],
     ['armchair', 12.95, 14.0, 'e', undefined, undefined, '#C79A4B'],
     ['armchair', 15.05, 14.0, 'w', undefined, undefined, '#C79A4B'],
     ['side-table', 14.0, 14.0, 's', 0.55],
-    ['floor-lamp', 12.35, 15.0, 'n'],
+    ['floor-lamp', 15.2, 15.0, 'n'],
     ['pendant', 14.0, 13.9, 's', 0.6],
   ],
   'vb-hall': [

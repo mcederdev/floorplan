@@ -19,6 +19,7 @@ import {
   getVoidWindows,
   GLASS_WALL_H,
   VOID_WINDOW_SILL,
+  getOpeningHeights,
   VOID_WINDOW_TOP,
   getFloorRooms,
   getPorch,
@@ -166,9 +167,10 @@ function buildFacade(project: HouseProject, side: WallSide) {
         const v0 = start + op.offset;
         const v1 = v0 + op.width;
         const isDoor = op.type === 'door' || op.type === 'front-door';
-        const tall = isDoor || op.type === 'sliding-door';
-        const h0 = tall ? base : base + 0.83;
-        const h1 = tall ? base + 2.15 : base + 2.21;
+        const { sill, head } = getOpeningHeights(op);
+        const tall = sill === 0;
+        const h0 = base + sill;
+        const h1 = base + head;
         const mid = (v0 + v1) / 2;
         parts.push({
           near: nearness(wall) + 0.01,

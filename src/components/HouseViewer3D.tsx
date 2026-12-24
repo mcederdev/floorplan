@@ -36,6 +36,7 @@ import {
   getVoidWindows,
   GLASS_WALL_H,
   VOID_WINDOW_SILL,
+  getOpeningHeights,
   VOID_WINDOW_TOP,
   getExteriorRuns,
   getFireplaceShape,
@@ -825,6 +826,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         opacity: 0.26,
         depthWrite: false,
       });
+      // Windows you see through, still lit from inside in the evening
+      const windowGlassMat = clearGlassMat.clone();
+      // Clear glass shows little of its own light, so it needs more
+      windowGlassMat.emissive.set(0xffd599).multiplyScalar(2.4);
+      windowGlassMat.emissiveIntensity = glowRef.current;
+      windowGlowMatsRef.current.push(windowGlassMat);
       const railMat = new THREE.MeshPhysicalMaterial({
         color: 0xc2d8e8,
         roughness: 0.1,
@@ -1532,8 +1539,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             const segEnd = segStart + wallLen;
             const archH = 2.25;
 
-            // Open stretches of the wall and how high they reach
-            const archCuts: [number, number, number][] = [];
+            // Holes in the wall: where along it, and their lower and upper edge
+            const cuts: { from: number; to: number; y0: number; y1: number }[] = [];
             for (const rr of rooms) {
               for (const ao of rr.openings) {
                 if (ao.type !== 'arch') continue;
@@ -1543,7 +1550,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 if (Math.abs(aCoord - wallCoord) > 0.08) continue;
                 const a0 = Math.max(segStart, isHorizWall ? Math.min(aSeg.x1, aSeg.x2) : Math.min(aSeg.y1, aSeg.y2));
                 const a1 = Math.min(segEnd, isHorizWall ? Math.max(aSeg.x1, aSeg.x2) : Math.max(aSeg.y1, aSeg.y2));
-                if (a1 > a0 + 0.05) archCuts.push([a0, a1, archH]);
+                if (a1 > a0 + 0.05) cuts.push({ from: a0, to: a1, y0: 0, y1: archH });
               }
             }
             if (room.floor === 1) {
@@ -1551,10 +1558,25 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 if (w.facing !== side || Math.abs(w.y - wallCoord) > 0.08) continue;
                 const a0 = Math.max(segStart, w.x);
                 const a1 = Math.min(segEnd, w.x + w.width);
-                if (a1 > a0 + 0.05) archCuts.push([a0, a1, GLASS_WALL_H]);
+                if (a1 > a0 + 0.05) cuts.push({ from: a0, to: a1, y0: 0, y1: GLASS_WALL_H });
               }
             }
-            archCuts.sort((a, b) => a[0] - b[0]);
+            const open = cuts.length > 0;
+            if (isExt) {
+              for (const op of room.openings) {
+                if (op.side !== side || (op.type !== 'window' && op.type !== 'sliding-door')) continue;
+                const { sill, head } = getOpeningHeights(op);
+                cuts.push({
+                  from: segStart + op.offset,
+                  to: segStart + op.offset + op.width,
+                  y0: sill,
+                  y1: Math.min(head, ceilingH),
+                });
+              }
+            }
+            cuts.sort((a, b) => a.from - b.from);
+            // Reaches into the crossing wall without coming out on its other side
+            const wallEnd = thick * 0.21;
 
             const wx =
               side === 'west'
@@ -1569,9 +1591,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 ? room.y + room.depth
                 : room.y + room.depth / 2;
 
-            if (archCuts.length === 0) {
-              // Reaches into the crossing wall without coming out on its other side
-              const wallEnd = thick * 0.21;
+            if (cuts.length === 0) {
               const wMesh = new THREE.Mesh(
                 isHorizWall
                   ? new THREE.BoxGeometry(wallLen + wallEnd * 2, ceilingH, thick)
@@ -1582,60 +1602,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               wMesh.castShadow = isExt;
               wMesh.receiveShadow = true;
               target.add(wMesh);
-              if (isExt) {
-                addLining(side, wallCoord, segStart, segEnd, baseY, ceilingH, target);
-                // The outer face is indoors wherever another room, void or stairwell touches it
-                for (const other of neighbours) {
-                  if (other.id === room.id) continue;
-                  const touching =
-                    side === 'west'
-                      ? other.x + other.width
-                      : side === 'east'
-                      ? other.x
-                      : side === 'north'
-                      ? other.y + other.depth
-                      : other.y;
-                  if (Math.abs(touching - wallCoord) > 0.08) continue;
-                  const o0 = Math.max(segStart, isHorizWall ? other.x : other.y);
-                  const o1 = Math.min(
-                    segEnd,
-                    isHorizWall ? other.x + other.width : other.y + other.depth
-                  );
-                  if (o1 > o0 + 0.05) {
-                    const past = wallEnd + 0.016;
-                    addLining(
-                      OPPOSITE_SIDE[side],
-                      wallCoord,
-                      o0 === segStart ? o0 - past : o0,
-                      o1 === segEnd ? o1 + past : o1,
-                      baseY,
-                      ceilingH,
-                      target
-                    );
-                    // The wall end shows inside when the other room goes on past it
-                    const otherStart = isHorizWall ? other.x : other.y;
-                    const otherEnd = otherStart + (isHorizWall ? other.width : other.depth);
-                    for (const [end, dir, goesOn] of [
-                      [segStart, -1, otherStart < segStart - 0.3],
-                      [segEnd, 1, otherEnd > segEnd + 0.3],
-                    ] as const) {
-                      if (!goesOn) continue;
-                      const at = end + dir * (wallEnd + 0.006);
-                      const cap = new THREE.Mesh(
-                        isHorizWall
-                          ? new THREE.BoxGeometry(0.02, ceilingH, thick + 0.03)
-                          : new THREE.BoxGeometry(thick + 0.03, ceilingH, 0.02),
-                        intWallMat
-                      );
-                      cap.position.set(isHorizWall ? at : wallCoord, baseY + ceilingH / 2, isHorizWall ? wallCoord : at);
-                      target.add(cap);
-                    }
-                  }
-                }
-              }
+              if (isExt) addLining(side, wallCoord, segStart, segEnd, baseY, ceilingH, target);
             } else {
-              // Build solid wall piers on left/right of arch + solid header lintel above arch!
-              let cur = segStart;
+              // Solid wall between the holes, and above and below each of them
+              const end = open ? 0 : wallEnd;
+              let cur = segStart - end;
               const addWallBar = (p0: number, p1: number, y0: number, y1: number) => {
                 const len = p1 - p0;
                 const h = y1 - y0;
@@ -1653,12 +1624,63 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 target.add(bar);
                 if (isExt) addLining(side, wallCoord, p0, p1, baseY + y0, h, target);
               };
-              for (const [a0, a1, openH] of archCuts) {
-                addWallBar(cur, a0, 0, ceilingH);
-                addWallBar(a0, a1, openH, ceilingH);
-                cur = a1;
+              for (const { from, to, y0, y1 } of cuts) {
+                addWallBar(cur, from, 0, ceilingH);
+                addWallBar(from, to, 0, y0);
+                addWallBar(from, to, y1, ceilingH);
+                cur = to;
               }
-              addWallBar(cur, segEnd, 0, ceilingH);
+              addWallBar(cur, segEnd + end, 0, ceilingH);
+            }
+            if (isExt && !open) {
+              // The outer face is indoors wherever another room, void or stairwell touches it
+              for (const other of neighbours) {
+                if (other.id === room.id) continue;
+                const touching =
+                  side === 'west'
+                    ? other.x + other.width
+                    : side === 'east'
+                    ? other.x
+                    : side === 'north'
+                    ? other.y + other.depth
+                    : other.y;
+                if (Math.abs(touching - wallCoord) > 0.08) continue;
+                const o0 = Math.max(segStart, isHorizWall ? other.x : other.y);
+                const o1 = Math.min(
+                  segEnd,
+                  isHorizWall ? other.x + other.width : other.y + other.depth
+                );
+                if (o1 > o0 + 0.05) {
+                  const past = wallEnd + 0.016;
+                  addLining(
+                    OPPOSITE_SIDE[side],
+                    wallCoord,
+                    o0 === segStart ? o0 - past : o0,
+                    o1 === segEnd ? o1 + past : o1,
+                    baseY,
+                    ceilingH,
+                    target
+                  );
+                  // The wall end shows inside when the other room goes on past it
+                  const otherStart = isHorizWall ? other.x : other.y;
+                  const otherEnd = otherStart + (isHorizWall ? other.width : other.depth);
+                  for (const [end, dir, goesOn] of [
+                    [segStart, -1, otherStart < segStart - 0.3],
+                    [segEnd, 1, otherEnd > segEnd + 0.3],
+                  ] as const) {
+                    if (!goesOn) continue;
+                    const at = end + dir * (wallEnd + 0.006);
+                    const cap = new THREE.Mesh(
+                      isHorizWall
+                        ? new THREE.BoxGeometry(0.02, ceilingH, thick + 0.03)
+                        : new THREE.BoxGeometry(thick + 0.03, ceilingH, 0.02),
+                      intWallMat
+                    );
+                    cap.position.set(isHorizWall ? at : wallCoord, baseY + ceilingH / 2, isHorizWall ? wallCoord : at);
+                    target.add(cap);
+                  }
+                }
+              }
             }
 
             // Clad any exposed sub-segment of a partially-shared wall (e.g. projecting sauna/bath side wall) in exterior material
@@ -1742,8 +1764,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               const isFrontDoor = op.type === 'front-door';
               const isDoor = isFrontDoor || op.type === 'door';
               const isSliding = op.type === 'sliding-door';
-              const oh = isDoor || isSliding ? 2.15 : 1.38;
-              const oy = isDoor || isSliding ? baseY + oh / 2 : baseY + 1.52;
+              const { sill, head } = getOpeningHeights(op);
+              const oh = head - sill;
+              const oy = baseY + (sill + head) / 2;
+              const seeThrough = isExt && !isDoor;
 
               const frameGroup = new THREE.Group();
               frameGroup.position.set(ox, oy, oz);
@@ -1751,24 +1775,37 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
               const casingMat = isExt ? trimMat : intCasingMat;
 
-              // Outer door/window casing slightly proud of wall thickness so zero Z-fighting
-              const frameOuter = new THREE.Mesh(
-                new THREE.BoxGeometry(ow + 0.14, oh + 0.1, thick + 0.08),
-                casingMat
-              );
-              frameGroup.add(frameOuter);
+              if (seeThrough) {
+                const bar = (w: number, high: number, x: number, y: number) => {
+                  const part = new THREE.Mesh(new THREE.BoxGeometry(w, high, thick + 0.08), trimMat);
+                  part.position.set(x, y, 0);
+                  frameGroup.add(part);
+                };
+                for (const s of [-1, 1]) {
+                  bar(0.07, oh + 0.07, (s * ow) / 2, 0);
+                  bar(ow + 0.07, 0.07, 0, (s * oh) / 2);
+                }
+                frameGroup.add(new THREE.Mesh(new THREE.BoxGeometry(ow, oh, 0.05), windowGlassMat));
+              } else {
+                // Outer door/window casing slightly proud of wall thickness so zero Z-fighting
+                const frameOuter = new THREE.Mesh(
+                  new THREE.BoxGeometry(ow + 0.14, oh + 0.1, thick + 0.08),
+                  casingMat
+                );
+                frameGroup.add(frameOuter);
 
-              const pane = new THREE.Mesh(
-                new THREE.BoxGeometry(ow - 0.04, oh - 0.06, thick + 0.11),
-                isFrontDoor
-                  ? frontDoorWoodMat
-                  : isDoor
-                  ? isExt
-                    ? doorMat
-                    : innerDoorLeafMat
-                  : glassMat
-              );
-              frameGroup.add(pane);
+                const pane = new THREE.Mesh(
+                  new THREE.BoxGeometry(ow - 0.04, oh - 0.06, thick + 0.11),
+                  isFrontDoor
+                    ? frontDoorWoodMat
+                    : isDoor
+                    ? isExt
+                      ? doorMat
+                      : innerDoorLeafMat
+                    : glassMat
+                );
+                frameGroup.add(pane);
+              }
 
               // Glass sidelight strip beside main entrance door
               if (isFrontDoor) {
@@ -1783,7 +1820,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               // Vertical mullion for wide windows / sliding doors
               if (!isDoor && ow >= 1.5) {
                 const mullion = new THREE.Mesh(
-                  new THREE.BoxGeometry(0.06, oh - 0.02, thick + 0.13),
+                  new THREE.BoxGeometry(0.06, oh - 0.02, thick + (seeThrough ? 0.08 : 0.13)),
                   trimMat
                 );
                 frameGroup.add(mullion);
@@ -2283,33 +2320,46 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         for (const st of project.staircases ?? []) {
           const well = getStairwell(st);
           const swBaseY = plinthH + ceilingH + floorSlabH;
-          const swMidY = swBaseY + ceilingH / 2;
           for (const side of getStairwellWalls(project, st)) {
             const across = side === 'north' || side === 'south';
             const x = side === 'east' ? well.x + well.width : side === 'west' ? well.x : well.x + well.width / 2;
             const z = side === 'south' ? well.y + well.depth : side === 'north' ? well.y : well.y + well.depth / 2;
-            const place = (size: [number, number, number], y: number, material: THREE.Material) => {
-              const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
-              mesh.position.set(x, y, z);
-              floor2Group.add(mesh);
-              return mesh;
+            const mid = across ? x : z;
+            const half = (across ? well.width : well.depth) / 2;
+            const top = ceilingH;
+            /** Part of the wall between two points along it and two heights above the floor */
+            const addPart = (s0: number, s1: number, y0: number, y1: number, depth = wallThick, material: THREE.Material = extWallMat) => {
+              const size: [number, number, number] = across ? [s1 - s0, y1 - y0, depth] : [depth, y1 - y0, s1 - s0];
+              const part = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+              const along = (s0 + s1) / 2;
+              part.position.set(across ? along : x, swBaseY + (y0 + y1) / 2, across ? z : along);
+              part.castShadow = material === extWallMat;
+              part.receiveShadow = true;
+              floor2Group.add(part);
             };
-            const wall = place(
-              across
-                ? [well.width + wallThick * 0.5, ceilingH, wallThick]
-                : [wallThick, ceilingH, well.depth + wallThick * 0.5],
-              swMidY,
-              extWallMat
-            );
-            wall.castShadow = true;
-            wall.receiveShadow = true;
-            const from = across ? well.x : well.y;
-            addLining(side, across ? z : x, from, from + (across ? well.width : well.depth), swBaseY - floorSlabH, ceilingH + floorSlabH, floor2Group);
-            if (across) continue;
+            const line = (s0: number, s1: number, y0: number, y1: number) =>
+              addLining(side, across ? z : x, s0, s1, swBaseY + y0, y1 - y0, floor2Group);
+            const outer = half + wallThick * 0.25;
+            if (across) {
+              addPart(mid - outer, mid + outer, 0, top);
+              line(mid - half, mid + half, -floorSlabH, top);
+              continue;
+            }
             // Tall daylight window in the wall along the stairs
-            const length = Math.min(1.2, well.depth - 0.8);
-            place([wallThick + 0.08, 1.48, length + 0.14], swBaseY + 1.52, trimMat);
-            place([wallThick + 0.12, 1.38, length], swBaseY + 1.52, glassMat);
+            const w = Math.min(1.2, well.depth - 0.8) / 2;
+            const [sill, head] = [0.83, 2.21];
+            addPart(mid - outer, mid - w, 0, top);
+            addPart(mid + w, mid + outer, 0, top);
+            addPart(mid - w, mid + w, 0, sill);
+            addPart(mid - w, mid + w, head, top);
+            line(mid - half, mid - w, -floorSlabH, top);
+            line(mid + w, mid + half, -floorSlabH, top);
+            line(mid - w, mid + w, -floorSlabH, sill);
+            line(mid - w, mid + w, head, top);
+            const frame = wallThick + 0.08;
+            for (const s of [-w, w]) addPart(mid + s - 0.035, mid + s + 0.035, sill - 0.035, head + 0.035, frame, trimMat);
+            for (const y of [sill, head]) addPart(mid - w, mid + w, y - 0.035, y + 0.035, frame, trimMat);
+            addPart(mid - w, mid + w, sill, head, 0.05, windowGlassMat);
           }
         }
       }

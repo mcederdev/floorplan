@@ -88,12 +88,20 @@ function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
     const side = oneOf(o.side, SIDES, 'south');
     const wall = side === 'north' || side === 'south' ? size.width : size.depth;
     const width = meters(o.width, 1.2, 0.5, Math.max(0.5, wall - 0.3));
+    const old = previous?.openings.find((q) => q.id === o.id);
+    const height = (key: 'sill' | 'head', max: number) => {
+      if (o[key] === null) return {};
+      const value = o[key] ?? old?.[key];
+      return value === undefined ? {} : { [key]: meters(value, key === 'sill' ? 0.83 : 2.21, 0, max) };
+    };
     return {
       id: text(o.id, `op-${idx}-${oi}`),
       side,
       type: oneOf(o.type, ['window', 'door', 'sliding-door', 'front-door', 'arch'], 'window'),
       offset: meters(o.offset, 0.4, 0.15, Math.max(0.15, wall - width - 0.1)),
       width,
+      ...height('sill', 2),
+      ...height('head', 2.6),
     };
   });
   const room: Room = {
