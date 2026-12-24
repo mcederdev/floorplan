@@ -1,5 +1,5 @@
 import React from 'react';
-import { FURNISHINGS, getSeats, type PlacedFurnishing } from '../utils/furnishings';
+import { FURNISHINGS, getLadder, getSeats, type PlacedFurnishing } from '../utils/furnishings';
 
 const STROKE = '#7A818C';
 const FILL = 'rgba(255,255,255,0.86)';
@@ -186,19 +186,47 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
           </>
         );
       }
+      case 'library':
       case 'bookcase':
       case 'open-wardrobe': {
         const n = Math.max(3, Math.round(item.width / 0.28));
+        const ladder = item.kind === 'library' ? getLadder(item) : undefined;
         return (
           <>
-            {body(item.kind === 'bookcase' ? WOOD : FILL, WOOD_LINE)}
+            {body(item.kind !== 'open-wardrobe' ? WOOD : FILL, WOOD_LINE)}
             {Array.from({ length: n - 1 }, (_, i) => {
               const x = l + (w * (i + 1)) / n;
               return <line key={i} x1={x} y1={t + 2} x2={x} y2={-t - 2} stroke={WOOD_LINE} strokeWidth={0.6} />;
             })}
+            {ladder && (
+              <g stroke={WOOD_LINE} fill="none">
+                <line x1={l + 2} y1={-t + 0.07 * scale} x2={-l - 2} y2={-t + 0.07 * scale} strokeWidth={0.8} />
+                <rect
+                  x={(ladder.x - ladder.width / 2) * scale}
+                  y={-t + 0.07 * scale}
+                  width={ladder.width * scale}
+                  height={(ladder.reach - 0.07) * scale}
+                  fill={WOOD}
+                  fillOpacity={0.6}
+                  strokeWidth={0.9}
+                />
+                {[0.25, 0.5, 0.75].map((k) => (
+                  <line
+                    key={k}
+                    x1={(ladder.x - ladder.width / 2) * scale}
+                    x2={(ladder.x + ladder.width / 2) * scale}
+                    y1={-t + (0.07 + (ladder.reach - 0.07) * k) * scale}
+                    y2={-t + (0.07 + (ladder.reach - 0.07) * k) * scale}
+                    strokeWidth={0.6}
+                  />
+                ))}
+              </g>
+            )}
           </>
         );
       }
+      case 'desk-screen':
+        return <rect x={l} y={t} width={w} height={d} rx={1} fill="#6E7F78" />;
       case 'wardrobe':
       case 'dresser':
       case 'sideboard':

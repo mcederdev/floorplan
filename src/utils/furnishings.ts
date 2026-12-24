@@ -35,7 +35,10 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   sideboard: { label: 'Skänk', width: 1.6, depth: 0.42, layer: 'floor' },
   console: { label: 'Avlastningsbord', width: 1.1, depth: 0.3, layer: 'floor' },
   bookcase: { label: 'Bokhylla', width: 1.2, depth: 0.34, layer: 'floor' },
+  library: { label: 'Bokhylla till tak med rullstege', width: 3.2, depth: 0.36, layer: 'floor' },
   desk: { label: 'Skrivbord', width: 1.4, depth: 0.6, layer: 'floor' },
+  // Stands between two desks that face each other
+  'desk-screen': { label: 'Akustikskärm', width: 1.4, depth: 0.05, layer: 'floor' },
   'desk-chair': { label: 'Skrivbordsstol', width: 0.55, depth: 0.55, layer: 'floor' },
   // Bedrooms
   bed: { label: 'Säng', width: 1.6, depth: 2.08, layer: 'floor' },
@@ -134,6 +137,12 @@ export function getFurnishings(area: Area): PlacedFurnishing[] {
       depth: f.depth ?? (ROUND.has(f.kind) ? f.width : undefined) ?? FURNISHINGS[f.kind].depth,
     }))
     .sort((a, b) => LAYERS.indexOf(FURNISHINGS[a.kind].layer) - LAYERS.indexOf(FURNISHINGS[b.kind].layer));
+}
+
+/** Rolling ladder of a `library`, seen from the middle of the shelves with their front towards +y */
+export function getLadder(item: Pick<PlacedFurnishing, 'width' | 'depth'>) {
+  const width = 0.46;
+  return { x: item.width / 2 - width / 2 - 0.35, width, front: item.depth / 2, reach: 0.72 };
 }
 
 /** Seats at a dining table: as many as fit along the sides, and one at each end of long tables */

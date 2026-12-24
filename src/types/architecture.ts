@@ -65,6 +65,8 @@ export type FurnishingKind =
   | 'sideboard'
   | 'console'
   | 'bookcase'
+  | 'library'
+  | 'desk-screen'
   | 'desk'
   | 'desk-chair'
   | 'bed'

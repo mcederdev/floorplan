@@ -1,6 +1,6 @@
 import type { FurnishingKind, HouseProject, Opening, Room, Terrace, WallSide } from '../types/architecture';
 import { FENCE_H, getFenceParts, isFenceAlongX, isFenceOnDeck } from './fence';
-import { FURNISHINGS, getFootprint, getFurnishings, type PlacedFurnishing } from './furnishings';
+import { FURNISHINGS, getFootprint, getLadder, getFurnishings, type PlacedFurnishing } from './furnishings';
 import { getCarportParts, getDeckHeight, getDeckParts, getDoorWidth } from './garden';
 import {
   FLOOR_SLAB_H,
@@ -114,7 +114,7 @@ const inRect = (r: PlanRect, x: number, y: number) =>
 const PASSABLE = new Set<FurnishingKind>(['bucket', 'garden-light', 'pool-ladder']);
 /** Pieces that reach above the eyes */
 const TALL = new Set<FurnishingKind>([
-  'fridge', 'freezer', 'oven-tower', 'tall-panel', 'bookcase', 'wardrobe', 'open-wardrobe', 'heat-pump', 'shower', 'tree', 'hedge',
+  'fridge', 'freezer', 'oven-tower', 'tall-panel', 'bookcase', 'library', 'wardrobe', 'open-wardrobe', 'heat-pump', 'shower', 'tree', 'hedge',
 ]);
 /** Trees where only the trunk is in the way */
 const TRUNKS = new Set<FurnishingKind>(['birch', 'pine', 'fruit-tree', 'cherry', 'maple']);
@@ -135,6 +135,20 @@ function getFurnitureBlock(f: PlacedFurnishing, z: number): Block | undefined {
   // The chairs around a table stand partly under it
   const extra = f.kind === 'dining-table' ? 0.45 : -0.04;
   return box(w + extra, d + extra);
+}
+
+/** The ladder that leans against tall shelves */
+function getLadderBlock(f: PlacedFurnishing, z: number): Block {
+  const { x, width, front, reach } = getLadder(f);
+  const out = front + reach / 2;
+  const [cx, cy] = {
+    south: [x, out],
+    north: [-x, -out],
+    east: [out, -x],
+    west: [-out, x],
+  }[f.facing];
+  const { w, d } = getFootprint({ width, depth: reach, facing: f.facing });
+  return { x0: f.x + cx - w / 2, x1: f.x + cx + w / 2, y0: f.y + cy - d / 2, y1: f.y + cy + d / 2, z0: z, z1: z + 2.1 };
 }
 
 /** The half of a sliding glass door that opens: the one with less furniture in front of it. `end` is east or south. */
@@ -206,6 +220,7 @@ export function buildWalkMap(project: HouseProject): WalkMap {
       for (const part of floor === 2 ? subtractRects(room, stairwells) : [room]) addFloor(part, base, floor === 1 ? base : FLOOR_SLAB_H);
       for (const f of getFurnishings(room)) {
         const block = getFurnitureBlock(f, base);
+        if (f.kind === 'library') blocks.push(getLadderBlock(f, base));
         if (block) blocks.push(block);
       }
       for (const side of ['north', 'south', 'west', 'east'] as WallSide[]) {

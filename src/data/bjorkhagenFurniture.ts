@@ -228,18 +228,20 @@ const ROOMS: Record<string, Entry[]> = {
   ],
   'vb2-room2': [
     ['bookcase', 11.24, 12.7, 'e', 3.0],
-    ['bookcase', 15.05, 11.34, 's', 3.2],
-    ['rug', 12.35, 13.4, 'n', 1.7, 1.5, '#B9A58C'],
-    ['armchair', 11.95, 13.75, 'n', undefined, undefined, NAVY],
-    ['armchair', 12.98, 13.75, 'n', undefined, undefined, NAVY],
-    ['side-table', 12.46, 13.15, 'n', 0.4],
-    // Desks by the inner wall with light from the side, and only a low bench under the window
-    ['desk', 17.38, 11.98, 'w', 1.4],
-    ['desk', 17.38, 13.5, 'w', 1.4],
-    ['desk-chair', 16.82, 11.98, 'e'],
-    ['desk-chair', 16.82, 13.5, 'e'],
-    ['bench', 14.8, 14.0, 'n', 1.8],
-    ['picture', 16.75, 14.27, 'n', 0.7, undefined, OCHRE],
+    // The long wall from the door to the corner, up to the ceiling. The ladder needs 0.75 m in front.
+    ['library', 15.57, 11.345, 's', 4.3],
+    // Two desks face to face in the middle of the window, lower than its sill, with a felt screen between
+    ['desk', 14.42, 13.53, 'w', 1.4, 0.7],
+    ['desk', 15.18, 13.53, 'e', 1.4, 0.7],
+    ['desk-screen', 14.8, 13.53, 'e', 1.44],
+    ['desk-chair', 13.82, 13.53, 'e'],
+    ['desk-chair', 15.78, 13.53, 'w'],
+    ['rug', 12.2, 13.35, 'n', 1.4, 1.6, '#B9A58C'],
+    ['armchair', 12.0, 13.75, 'n', undefined, undefined, NAVY],
+    ['side-table', 12.64, 13.5, 'n', 0.38],
+    ['floor-lamp', 12.64, 14.08, 'n', 0.3],
+    ['armchair', 17.2, 13.75, 'n', undefined, undefined, NAVY],
+    ['picture', 17.2, 14.27, 'n', 0.7, undefined, OCHRE],
     ['blind', 14.8, 14.22, 'n', 2.5, undefined, SAND],
   ],
 };
