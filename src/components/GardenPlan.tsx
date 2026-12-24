@@ -1,8 +1,9 @@
 import React from 'react';
 import type { Garden, GardenArea, GardenFence } from '../types/architecture';
+import { getCarportLayout } from '../utils/carport';
 import { getFenceParts, isFenceAlongX } from '../utils/fence';
 import { FURNISHINGS, getFurnishings } from '../utils/furnishings';
-import { getBedPlants, getCarportParts, getDoorWidth, type PlantKind } from '../utils/garden';
+import { getBedPlants, getCarportParts, type PlantKind } from '../utils/garden';
 import { FurnishingSymbol } from './FurnishingSymbol';
 
 const PLANTS: Record<PlantKind, [fill: string, line: string]> = {
@@ -51,33 +52,43 @@ const Pool: React.FC<{ pool: GardenArea; scale: number }> = ({ pool, scale }) =>
 
 const Carport: React.FC<{ carport: GardenArea; scale: number }> = ({ carport, scale }) => {
   const { storage, parking } = getCarportParts(carport);
+  const { rooms, walls } = getCarportLayout(carport);
   const m = (n: number) => n * scale;
   const north = carport.facing === 'north';
   const east = carport.screen === 'east';
   const right = carport.x + carport.width;
   const front = north ? carport.y : carport.y + carport.depth;
   const post = 0.16;
-  const wall = 0.16;
   const openX = east ? carport.x : right - post;
-  const door = getDoorWidth(carport);
-  const back = north ? storage.y + storage.depth - wall : storage.y;
-  const glass = Math.min(2.6, storage.width * 0.5);
+  const slatX = east ? right - 0.05 : carport.x + 0.05;
   return (
     <>
       <rect x={m(parking.x)} y={m(parking.y)} width={m(parking.width)} height={m(parking.depth)} fill="#EFEFED" />
-      {storage.depth > 0 && (
+      {storage.depth > 0 && <rect x={m(storage.x)} y={m(storage.y)} width={m(storage.width)} height={m(storage.depth)} fill="#FFFFFF" />}
+      {rooms.garage && <rect x={m(rooms.garage.x)} y={m(rooms.garage.y)} width={m(rooms.garage.width)} height={m(rooms.garage.depth)} fill="#F7F7F6" />}
+      {walls.map((wall, i) => {
+        const strip = (from: number, to: number) =>
+          wall.across
+            ? { x: m(from), y: m(wall.line - wall.thick / 2), width: m(to - from), height: m(wall.thick) }
+            : { x: m(wall.line - wall.thick / 2), y: m(from), width: m(wall.thick), height: m(to - from) };
+        return (
+          <g key={i}>
+            <rect {...strip(wall.from, wall.to)} fill="#2F343B" />
+            {wall.openings.map((o) => (
+              <rect key={o.from} {...strip(o.from, o.to)} fill={o.kind === 'window' ? '#CFE3EE' : '#FFFFFF'} stroke="#2F343B" strokeWidth={0.9} strokeDasharray={o.kind === 'port' ? '5 3' : undefined} />
+            ))}
+          </g>
+        );
+      })}
+      {!rooms.garage && (
         <>
-          <rect x={m(storage.x + wall / 2)} y={m(storage.y + wall / 2)} width={m(storage.width - wall)} height={m(storage.depth - wall)} fill="#FFFFFF" stroke="#2F343B" strokeWidth={m(wall)} />
-          {/* Double door towards the house */}
-          <rect x={m(east ? carport.x : right - wall)} y={m(storage.y + (storage.depth - door) / 2)} width={m(wall)} height={m(door)} fill="#FFFFFF" stroke="#2F343B" strokeWidth={0.9} />
-          <rect x={m(storage.x + (storage.width - glass) / 2)} y={m(back)} width={m(glass)} height={m(wall)} fill="#CFE3EE" stroke="#2F343B" strokeWidth={0.9} />
+          <line x1={m(slatX)} y1={m(parking.y)} x2={m(slatX)} y2={m(parking.y + parking.depth)} stroke="#2F343B" strokeWidth={m(0.1)} strokeDasharray={`${m(0.08)} ${m(0.07)}`} />
+          <rect x={m(east ? right - post : carport.x)} y={m(front + (north ? 0 : -post))} width={m(post)} height={m(post)} fill="#2F343B" />
         </>
       )}
-      <line x1={m(east ? right - 0.05 : carport.x + 0.05)} y1={m(parking.y)} x2={m(east ? right - 0.05 : carport.x + 0.05)} y2={m(parking.y + parking.depth)} stroke="#2F343B" strokeWidth={m(0.1)} strokeDasharray={`${m(0.08)} ${m(0.07)}`} />
       {[front + (north ? 0 : -post), parking.y + parking.depth / 2].map((y) => (
         <rect key={y} x={m(openX)} y={m(y)} width={m(post)} height={m(post)} fill="#2F343B" />
       ))}
-      <rect x={m(east ? right - post : carport.x)} y={m(front + (north ? 0 : -post))} width={m(post)} height={m(post)} fill="#2F343B" />
       <rect x={m(carport.x - 0.25)} y={m(carport.y - 0.25)} width={m(carport.width + 0.5)} height={m(carport.depth + 0.5)} fill="none" stroke="#6C7480" strokeWidth={0.9} strokeDasharray="7 4" />
     </>
   );
@@ -171,14 +182,22 @@ export const GardenPlan: React.FC<GardenPlanProps> = ({ garden, scale, showFurni
       {of('deck').map((a) => a.label && label(a, 0.8))}
       {of('paving').map((a) => a.label && label(a, a.depth / 2 + 0.1))}
       {of('carport').map((a) => {
-        const { parking, storage } = getCarportParts(a);
+        const { rooms } = getCarportLayout(a);
         const north = a.facing === 'north';
-        const size = Math.round((storage.width - 0.32) * (storage.depth - 0.32));
-        const room = { ...a, ...storage, id: `${a.id}-rum`, label: `${a.storageLabel ?? 'Förråd'} ${size} m²` };
+        const named: [typeof rooms.garage, string][] = [
+          [rooms.workshop, a.storageLabel ?? 'Förråd'],
+          [rooms.storeroom, 'Förråd'],
+          [rooms.garage, 'Garage'],
+        ];
         return (
           <React.Fragment key={a.id}>
-            {a.label && label({ ...a, ...parking }, north ? 0.45 : parking.depth - 0.25)}
-            {storage.depth > 0 && label(room, storage.depth * (north ? 0.38 : 0.7))}
+            {a.label && label({ ...a, ...rooms.bay }, north ? 0.45 : rooms.bay.depth - 0.25)}
+            {named.map(([room, name]) => {
+              if (!room) return null;
+              const size = Math.round(room.width * room.depth);
+              const dy = name === 'Garage' ? (north ? 0.45 : room.depth - 0.15) : room.depth * (north ? 0.36 : 0.7);
+              return label({ ...a, ...room, id: `${a.id}-${name}`, label: `${name} ${size} m²` }, dy);
+            })}
           </React.Fragment>
         );
       })}

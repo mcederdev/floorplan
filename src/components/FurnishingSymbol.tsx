@@ -434,6 +434,40 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
         );
       case 'dust-extractor':
         return <circle r={w * 0.4} fill="#D5E0D6" stroke={STROKE} strokeWidth={0.9} />;
+      case 'storage-shelf':
+        return (
+          <>
+            {body()}
+            <path d={`M${l} ${t}L${-l} ${-t}M${l} ${-t}L${-l} ${t}`} {...line} strokeWidth={0.5} />
+          </>
+        );
+      case 'bicycle':
+        return (
+          <>
+            <line x1={0} y1={t} x2={0} y2={-t} stroke={STROKE} strokeWidth={1.6} />
+            <line x1={l} y1={d * 0.2} x2={-l} y2={d * 0.2} stroke={STROKE} strokeWidth={1.1} />
+            <ellipse cy={-d * 0.13} rx={w * 0.15} ry={d * 0.08} fill={STROKE} />
+          </>
+        );
+      case 'tire-rack': {
+        const count = Math.floor((item.width - 0.1) / 0.3);
+        return (
+          <>
+            {Array.from({ length: count }, (_, i) => (
+              <rect key={i} x={l + (w * (i + 0.5)) / count - 0.1 * scale} y={t} width={0.2 * scale} height={d} rx={1.5} fill="#8C9298" stroke={STROKE} strokeWidth={0.7} />
+            ))}
+          </>
+        );
+      }
+      case 'lawn-mower':
+        return (
+          <>
+            <rect x={l} y={-d * 0.1} width={w} height={d * 0.55} rx={2} fill="#D5E0D6" stroke={STROKE} strokeWidth={0.9} />
+            <path d={`M${l * 0.7} ${-d * 0.1}V${t}H${-l * 0.7}V${-d * 0.1}`} {...line} />
+          </>
+        );
+      case 'garden-tools':
+        return <rect x={l} y={t} width={w} height={d} fill={WOOD_LINE} />;
       case 'car':
         return (
           <>

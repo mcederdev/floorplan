@@ -85,6 +85,7 @@ import { getFootprint, getFurnishings, type PlacedFurnishing } from '../utils/fu
 import { buildFurnishings, buildTallLibrary } from '../utils/furnishings3d';
 import { getCarportParts, getDeckHeight } from '../utils/garden';
 import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
+import { getCarportLayout } from '../utils/carport';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { buildTerraceStairs } from '../utils/terraceStairs3d';
@@ -2048,6 +2049,10 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           { deck: outdoorDeckMat, facade: extWallMat, trim: trimMat }
         );
         houseGroup.add(garden);
+        // The roofs of the outbuildings are hidden and lifted together with the main one
+        garden.traverse((o) => {
+          if (o.userData.roof) partsInRoof.push(o);
+        });
         garden.traverse((o) => {
           if (!(o instanceof THREE.Mesh) || o.material.name !== POOL_WATER) return;
           o.material.emissiveIntensity = glowRef.current;
@@ -3280,7 +3285,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       const effectiveShowRoof = storyFilter === 'all' && showRoof;
       showRoofRef.current = effectiveShowRoof;
-      for (const part of partsInRoof) roofGroup.add(part);
+      for (const part of partsInRoof) roofGroup.attach(part);
       roofGroup.position.y = cutawayCurrentRef.current * 5.2;
       roofGroup.visible = effectiveShowRoof && cutawayCurrentRef.current < 0.96;
       houseGroup.add(roofGroup);
@@ -3468,7 +3473,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         );
         _camTargetLook.set(c.x + c.width / 2 + house * 0.2, 1.3, c.y + c.depth / 2);
       } else if (preset === 'workshop' && carport) {
-        const { storage: r } = getCarportParts(carport);
+        const r = getCarportLayout(carport).rooms.workshop ?? getCarportParts(carport).storage;
         const house = carport.screen === 'east' ? -1 : 1;
         const out = carport.facing === 'north' ? -1 : 1;
         fov = camera.aspect < 1 ? 78 : 66;
@@ -3665,7 +3670,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             place={walkPlace}
             door={
               walkDoor && {
-                label: walkDoor.door.id === GLASS_DOOR ? 'glasväggen' : walkDoor.door.kind === 'gate' ? 'grinden' : 'dörren',
+                label: walkDoor.door.id === GLASS_DOOR ? 'glasväggen' : walkDoor.door.kind === 'gate' ? 'grinden' : walkDoor.door.kind === 'port' ? 'garageporten' : 'dörren',
                 open: walkDoor.open,
               }
             }

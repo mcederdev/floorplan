@@ -1,7 +1,8 @@
 import type { FurnishingKind } from '../types/architecture';
-import { noise, type Piece } from './piece3d';
+import * as THREE from 'three';
+import { noise, type Piece, type Vec3 } from './piece3d';
 
-export const WORKSHOP_KINDS = ['workbench', 'tool-wall', 'table-saw', 'timber-rack', 'dust-extractor'] as const satisfies readonly FurnishingKind[];
+export const WORKSHOP_KINDS = ['workbench', 'tool-wall', 'table-saw', 'timber-rack', 'dust-extractor', 'storage-shelf', 'bicycle', 'tire-rack', 'lawn-mower', 'garden-tools'] as const satisfies readonly FurnishingKind[];
 export type WorkshopKind = (typeof WORKSHOP_KINDS)[number];
 
 const BEECH = '#D2A872';
@@ -9,8 +10,19 @@ const PINE = '#DDBB86';
 const DARK = '#2B2F34';
 const GREY = '#8C9298';
 const RED = '#B23A2E';
+const RUBBER = '#1E2023';
 
-export function addWorkshopPiece(p: Piece, kind: WorkshopKind, w: number, d: number): void {
+/** Straight round bar between two points */
+function bar(p: Piece, color: string, radius: number, from: Vec3, to: Vec3) {
+  const a = new THREE.Vector3(...from);
+  const way = new THREE.Vector3(...to).sub(a);
+  const geometry = new THREE.CylinderGeometry(radius, radius, way.length(), 8);
+  geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
+  const mid = a.addScaledVector(way, 0.5);
+  p.add(geometry, color, [mid.x, mid.y, mid.z], 'metal');
+}
+
+export function addWorkshopPiece(p: Piece, kind: WorkshopKind, w: number, d: number, color?: string): void {
   switch (kind) {
     case 'workbench': {
       p.box(BEECH, [w, 0.07, d], [0, 0.89, 0]);
@@ -110,5 +122,111 @@ export function addWorkshopPiece(p: Piece, kind: WorkshopKind, w: number, d: num
       p.tube('#E6E3DA', w * 0.32, w * 0.34, 0.85, [0, 1.14, 0]);
       p.tube(DARK, 0.06, 0.06, 0.4, [0, 0.5, d * 0.45], 'matte', [Math.PI / 2, 0, 0]);
       break;
+    case 'storage-shelf': {
+      const bays = Math.max(1, Math.round(w / 1.1));
+      for (let i = 0; i <= bays; i++) {
+        const x = -w / 2 + 0.02 + ((w - 0.04) * i) / bays;
+        for (const z of [-1, 1]) p.box(GREY, [0.04, 2.05, 0.04], [x, 1.025, z * (d / 2 - 0.02)], 'metal');
+      }
+      const boxes = ['#C49A6C', '#D8DDE0', '#35506B', '#7F9A8A', '#B8895A', '#E0E3E5'];
+      [0.2, 0.75, 1.3, 1.85].forEach((y, level) => {
+        p.box(PINE, [w - 0.02, 0.03, d - 0.02], [0, y, 0]);
+        let x = -w / 2 + 0.08;
+        for (let i = 0; x < w / 2 - 0.3; i++) {
+          const wide = Math.min(0.28 + noise(i, level) * 0.2, w / 2 - 0.06 - x);
+          const high = (level === 3 ? 0.2 : 0.27) + noise(i, level, 1) * 0.12;
+          if (noise(i, level, 2) > 0.16) {
+            const deep = d * (0.68 + noise(i, level, 4) * 0.16);
+            const tone = boxes[Math.floor(noise(i, level, 3) * boxes.length)];
+            p.box(tone, [wide - 0.04, high, deep], [x + wide / 2, y + 0.016 + high / 2, 0]);
+            p.box('#F4F2EC', [Math.min(0.12, wide * 0.4), 0.06, 0.004], [x + wide / 2, y + high * 0.6, deep / 2 + 0.003]);
+          }
+          x += wide;
+        }
+      });
+      break;
+    }
+    case 'bicycle': {
+      const r = d * 0.195;
+      const reach = d / 2 - r;
+      const frame = color ?? '#3F6F78';
+      for (const z of [-reach, reach]) {
+        p.add(new THREE.TorusGeometry(r - 0.018, 0.018, 8, 28), RUBBER, [0, r, z], 'matte', [0, Math.PI / 2, 0]);
+        p.tube(GREY, 0.03, 0.03, 0.09, [0, r, z], 'metal', [0, 0, Math.PI / 2]);
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 6;
+          p.box('#C9CDD0', [0.004, (r - 0.03) * 2, 0.004], [0, r, z], 'metal', [a, 0, 0]);
+        }
+      }
+      const crank: Vec3 = [0, r * 0.9, -0.07];
+      const seat: Vec3 = [0, 0.86, -0.22];
+      const head: Vec3 = [0, 0.88, reach - 0.24];
+      const neck: Vec3 = [0, 0.7, reach - 0.17];
+      for (const [a, b] of [[crank, seat], [seat, head], [crank, neck], [head, neck]]) bar(p, frame, 0.018, a, b);
+      for (const x of [-0.04, 0.04]) {
+        bar(p, frame, 0.011, [x, r, -reach], crank);
+        bar(p, frame, 0.011, [x, r, -reach], seat);
+        bar(p, frame, 0.013, [x, r, reach], neck);
+      }
+      bar(p, GREY, 0.013, seat, [0, 0.97, -0.25]);
+      p.soft(DARK, [0.15, 0.06, 0.26], [0, 0.99, -0.24]);
+      bar(p, GREY, 0.014, head, [0, 1.03, reach - 0.27]);
+      p.tube(DARK, 0.013, 0.013, w, [0, 1.04, reach - 0.27], 'metal', [0, 0, Math.PI / 2]);
+      for (const x of [-1, 1]) p.box(RUBBER, [0.11, 0.035, 0.035], [x * (w / 2 - 0.055), 1.04, reach - 0.28]);
+      p.tube(DARK, 0.09, 0.09, 0.01, [0.06, crank[1], crank[2]], 'metal', [0, 0, Math.PI / 2]);
+      for (const s of [-1, 1]) p.box(DARK, [0.09, 0.02, 0.06], [s * 0.11, crank[1] + s * 0.15, crank[2]]);
+      break;
+    }
+    case 'tire-rack': {
+      // Two rails on brackets with a set of wheels standing side by side
+      const y = 1.45;
+      const r = 0.31;
+      for (const x of [-1, 0, 1]) {
+        p.box(GREY, [0.04, 0.3, 0.03], [x * (w / 2 - 0.05), y, -d / 2 + 0.015], 'metal');
+        p.box(GREY, [0.04, 0.03, d - 0.02], [x * (w / 2 - 0.05), y - 0.02, 0], 'metal');
+      }
+      for (const z of [-d / 2 + 0.08, d / 2 - 0.05]) p.tube(GREY, 0.014, 0.014, w, [0, y + 0.01, z], 'metal', [0, 0, Math.PI / 2]);
+      const count = Math.floor((w - 0.1) / 0.3);
+      for (let i = 0; i < count; i++) {
+        const x = -w / 2 + (w * (i + 0.5)) / count;
+        const at: Vec3 = [x, y + r - 0.01, 0.01];
+        p.tube(RUBBER, r, r, 0.21, at, 'matte', [0, 0, Math.PI / 2]);
+        p.tube('#B9BEC3', r * 0.64, r * 0.64, 0.216, at, 'metal', [0, 0, Math.PI / 2]);
+        p.tube(DARK, r * 0.2, r * 0.2, 0.222, at, 'matte', [0, 0, Math.PI / 2]);
+      }
+      break;
+    }
+    case 'lawn-mower': {
+      const z = d * 0.16;
+      p.box('#4E7A46', [w * 0.86, 0.14, d * 0.56], [0, 0.18, z], 'gloss');
+      p.tube(DARK, w * 0.24, w * 0.28, 0.16, [0, 0.33, z], 'gloss');
+      for (const x of [-1, 1]) {
+        for (const k of [-0.22, 0.22]) {
+          p.tube(RUBBER, 0.1, 0.1, 0.05, [x * (w / 2 - 0.03), 0.1, z + k * d], 'matte', [0, 0, Math.PI / 2]);
+        }
+        bar(p, DARK, 0.012, [x * w * 0.36, 0.22, z - d * 0.24], [x * w * 0.36, 0.98, -d / 2 + 0.03]);
+      }
+      p.tube(DARK, 0.014, 0.014, w * 0.75, [0, 0.98, -d / 2 + 0.03], 'metal', [0, 0, Math.PI / 2]);
+      break;
+    }
+    case 'garden-tools': {
+      p.box(PINE, [w, 0.09, 0.025], [0, 1.6, -d / 2 + 0.013]);
+      const count = Math.max(3, Math.floor(w / 0.28));
+      for (let i = 0; i < count; i++) {
+        const x = -w / 2 + (w * (i + 0.5)) / count;
+        p.tube('#C39A6B', 0.014, 0.014, 1.25, [x, 1.05, 0]);
+        p.box(DARK, [0.05, 0.03, 0.09], [x, 1.6, -0.01], 'metal');
+        if (i % 3 === 0) {
+          p.box('#5F666C', [0.17, 0.26, 0.012], [x, 0.36, 0], 'metal');
+        } else if (i % 3 === 1) {
+          p.box('#5F666C', [0.24, 0.025, 0.025], [x, 0.44, 0], 'metal');
+          for (let k = 0; k < 7; k++) p.box('#5F666C', [0.008, 0.09, 0.008], [x + (k - 3) * 0.037, 0.39, 0], 'metal');
+        } else {
+          p.box(RED, [0.22, 0.05, 0.04], [x, 0.44, 0]);
+          p.box('#D9C08A', [0.24, 0.1, 0.05], [x, 0.37, 0]);
+        }
+      }
+      break;
+    }
   }
 }

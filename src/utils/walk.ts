@@ -1,7 +1,8 @@
 import type { FurnishingKind, HouseProject, Opening, Room, Terrace, WallSide } from '../types/architecture';
+import { getCarportLayout } from './carport';
 import { FENCE_H, getFenceParts, isFenceAlongX, isFenceOnDeck } from './fence';
 import { FURNISHINGS, getFootprint, getLadder, getFurnishings, type PlacedFurnishing } from './furnishings';
-import { getCarportParts, getDeckHeight, getDeckParts, getDoorWidth } from './garden';
+import { getCarportParts, getDeckHeight, getDeckParts } from './garden';
 import {
   FLOOR_SLAB_H,
   getBalconyRails,
@@ -71,7 +72,7 @@ interface Surface {
 
 export interface WalkDoor {
   id: string;
-  kind: 'door' | 'glass' | 'gate';
+  kind: 'door' | 'glass' | 'gate' | 'port';
   /** The opening, and the heights of its lower and upper edge above ground */
   x0: number;
   x1: number;
@@ -114,7 +115,7 @@ const inRect = (r: PlanRect, x: number, y: number) =>
 const PASSABLE = new Set<FurnishingKind>(['bucket', 'garden-light', 'pool-ladder']);
 /** Pieces that reach above the eyes */
 const TALL = new Set<FurnishingKind>([
-  'fridge', 'freezer', 'oven-tower', 'tall-panel', 'bookcase', 'library', 'wardrobe', 'open-wardrobe', 'heat-pump', 'shower', 'tree', 'hedge',
+  'fridge', 'freezer', 'oven-tower', 'tall-panel', 'bookcase', 'library', 'storage-shelf', 'wardrobe', 'open-wardrobe', 'heat-pump', 'shower', 'tree', 'hedge',
 ]);
 /** Trees where only the trunk is in the way */
 const TRUNKS = new Set<FurnishingKind>(['birch', 'pine', 'fruit-tree', 'cherry', 'maple']);
@@ -432,19 +433,22 @@ export function buildWalkMap(project: HouseProject): WalkMap {
       if (a.kind === 'pool') blocks.push({ x0: a.x, x1: a.x + a.width, y0: a.y, y1: a.y + a.depth, z0: 0, z1: 1.5 });
       if (a.kind !== 'carport') continue;
       const { storage, parking } = getCarportParts(a);
-      const screenX = a.screen === 'east' ? a.x + a.width - 0.05 : a.x + 0.05;
-      blocks.push(strip(false, parking.y, parking.y + parking.depth, screenX, 0.08, 0, 2.5));
-      if (storage.depth <= 0) continue;
-      addFloor(storage, 0.06, 0.06);
-      const thick = 0.14;
-      const doorX = a.screen === 'east' ? a.x + thick / 2 : a.x + a.width - thick / 2;
-      const [s0, s1] = [storage.y, storage.y + storage.depth];
-      const mid = (s0 + s1) / 2;
-      const leaf = getDoorWidth(a) / 2;
-      for (const y of [s0 + thick / 2, s1 - thick / 2]) blocks.push(strip(true, a.x, a.x + a.width, y, thick, 0, 2.5));
-      blocks.push(strip(false, s0, s1, 2 * a.x + a.width - doorX, thick, 0, 2.5));
-      blocks.push(strip(false, s0, mid - leaf, doorX, thick, 0, 2.5), strip(false, mid + leaf, s1, doorX, thick, 0, 2.5));
-      addDoor(getCarportDoorId(a.id), 'door', strip(false, mid - leaf, mid + leaf, doorX, 0.1, 0.06, 2.15));
+      const { rooms, walls } = getCarportLayout(a);
+      if (!rooms.garage) {
+        const screenX = a.screen === 'east' ? a.x + a.width - 0.05 : a.x + 0.05;
+        blocks.push(strip(false, parking.y, parking.y + parking.depth, screenX, 0.08, 0, 2.5));
+      }
+      if (storage.depth > 0) addFloor(storage, 0.06, 0.06);
+      for (const w of walls) {
+        let from = w.from;
+        for (const o of w.openings) {
+          blocks.push(strip(w.across, from, o.from, w.line, w.thick, 0, 2.5));
+          if (o.id) addDoor(o.id, o.kind === 'port' ? 'port' : 'door', strip(w.across, o.from, o.to, w.line, 0.1, 0.06, o.head));
+          else blocks.push(strip(w.across, o.from, o.to, w.line, w.thick, 0, o.sill));
+          from = o.to;
+        }
+        blocks.push(strip(w.across, from, w.to, w.line, w.thick, 0, 2.5));
+      }
     }
     for (const f of garden.fences ?? []) {
       const across = isFenceAlongX(f);
@@ -462,8 +466,16 @@ export function buildWalkMap(project: HouseProject): WalkMap {
     ...project.rooms.map((r) => ({ id: r.id, label: r.name, group: `Plan ${r.floor}`, area: r, z: r.floor === 1 ? PLINTH_H : upper })),
     ...project.terraces.map((t) => ({ id: t.id, label: t.label, group: 'Ute', area: t, z: terraceZ(t) })),
     ...(garden?.areas ?? [])
-      .filter((a) => a.kind === 'carport' && a.storageLabel)
-      .map((a) => ({ id: a.id, label: a.storageLabel!, group: 'Ute', area: getCarportParts(a).storage, z: 0.06 })),
+      .filter((a) => a.kind === 'carport')
+      .flatMap((a) => {
+        const { workshop, storeroom, garage } = getCarportLayout(a).rooms;
+        const group = garage ? 'Garage och verkstad' : 'Ute';
+        return [
+          ...(garage ? [{ id: `${a.id}-garage`, label: 'Garage', group, area: garage, z: 0.03 }] : []),
+          ...(storeroom ? [{ id: `${a.id}-storeroom`, label: 'Förråd', group, area: storeroom, z: 0.06 }] : []),
+          ...(workshop ? [{ id: a.id, label: a.storageLabel ?? 'Förråd', group, area: workshop, z: 0.06 }] : []),
+        ];
+      }),
   ];
 
   const map: WalkMap = { blocks, surfaces, doors, places, start: { x: 0, y: 0, z: 0, yaw: 0 } };
@@ -476,7 +488,6 @@ export function buildWalkMap(project: HouseProject): WalkMap {
 }
 
 export const getGateId = (fence: string, part: number) => `${fence}-gate-${part}`;
-export const getCarportDoorId = (carport: string) => `${carport}-door`;
 
 function inPolygon(points: Point[], x: number, y: number): boolean {
   let inside = false;

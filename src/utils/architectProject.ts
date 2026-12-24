@@ -195,6 +195,8 @@ export function sanitizeArchitectProject(
           screen: oneOf(a.screen, ['west', 'east'], 'west'),
           storage: Math.min(6, Math.max(0, Number(a.storage) || 0)),
           ...(typeof a.storageLabel === 'string' && { storageLabel: text(a.storageLabel, 'Förråd') }),
+          ...(Number(a.storeroom) > 0 && { storeroom: meters(a.storeroom, 2, 1.2, 4) }),
+          ...(Number(a.garage) > 0 && { garage: meters(a.garage, 3.3, 2.8, 8) }),
         }),
       })),
       fences: Array.isArray(g.fences)
