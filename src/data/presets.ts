@@ -139,7 +139,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'tile',
       openings: [
         { id: 'op-16', side: 'east', type: 'door', offset: 0.8, width: 0.8 },
-        { id: 'op-17', side: 'west', type: 'window', offset: 0.4, width: 1.0 },
+        // Högt sittande fönster längs hela väggen, över badkaret
+        { id: 'op-17', side: 'west', type: 'window', offset: 0.1, width: 2.2, sill: 1.5, head: 1.9 },
       ],
     },
     {

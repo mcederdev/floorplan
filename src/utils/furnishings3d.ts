@@ -566,16 +566,38 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 10 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
       p.box('#EEF1F1', [w - 0.1, 0.1, d - 0.1], [0, 0.09, 0], 'gloss');
       p.add(new THREE.ShapeGeometry(rounded(new THREE.Shape(), w - 0.13, d - 0.13, 0.2) as THREE.Shape, 10), '#A9D3E0', [0, 0.4, 0], 'gloss', up);
-      // Mixer in the middle, hand shower at the end so that a window fits above, a tray with a candle across the tub
+      // Mixer on the wall in the middle, a tray with a candle across the tub
       p.box(BRASS, [0.26, 0.04, 0.05], [0, 0.76, -d / 2 + 0.03], 'metal');
       p.box(BRASS, [0.03, 0.02, 0.2], [0, 0.74, -d / 2 + 0.12], 'metal');
-      p.tube(BRASS, 0.01, 0.01, 0.5, [-w * 0.42, 1.1, -d / 2 + 0.03], 'metal');
-      p.tube(BRASS, 0.045, 0.02, 0.05, [-w * 0.42, 1.36, -d / 2 + 0.06], 'metal', [1.1, 0, 0]);
-      p.box(OAK, [0.18, 0.02, d - 0.04], [-w * 0.2, height + 0.012, 0]);
-      p.tube('#E9DFC9', 0.03, 0.03, 0.08, [-w * 0.2, height + 0.062, -0.1]);
+      p.box(OAK, [0.18, 0.02, d - 0.04], [w * 0.14, height + 0.012, 0]);
+      p.tube('#E9DFC9', 0.03, 0.03, 0.08, [w * 0.14, height + 0.062, -0.1]);
       p.soft('#8A9A83', [0.24, 0.05, 0.3], [w / 2 - 0.16, height + 0.03, 0.02]);
       break;
     }
+    case 'bath-shower': {
+      const back = -d / 2;
+      // Thermostat, riser to a large rain shower, and a hand shower on its own rail with a hose
+      p.box(BRASS, [0.28, 0.045, 0.06], [0, 1.05, back + 0.04], 'metal');
+      p.tube(BRASS, 0.011, 0.011, 1.1, [0, 1.6, back + 0.04], 'metal');
+      p.box(BRASS, [0.022, 0.022, d / 2 - 0.03], [0, 2.15, back / 2 + 0.02], 'metal');
+      p.tube(BRASS, 0.012, 0.012, 0.05, [0, 2.12, 0], 'metal');
+      p.tube(BRASS, 0.13, 0.13, 0.014, [0, 2.09, 0], 'metal');
+      p.box(BRASS, [0.05, 0.03, 0.07], [0, 1.62, back + 0.07], 'metal');
+      p.tube(BRASS, 0.012, 0.012, 0.2, [0, 1.6, back + 0.12], 'metal', [0.25, 0, 0]);
+      p.tube(BRASS, 0.05, 0.03, 0.03, [0, 1.7, back + 0.16], 'metal', [1.2, 0, 0]);
+      const hose = new THREE.CatmullRomCurve3(
+        [[0, 1.5, 0.095], [0.05, 1.2, 0.12], [0.09, 0.85, 0.12], [0.12, 0.8, 0.1], [0.12, 1.03, 0.05]].map(
+          ([x, y, z]) => new THREE.Vector3(x, y, back + z)
+        )
+      );
+      p.add(new THREE.TubeGeometry(hose, 24, 0.007, 6), BRASS, [0, 0, 0], 'metal');
+      break;
+    }
+    case 'shower-screen':
+      p.box('#CFE2EA', [w, 1.45, 0.01], [0, 1.295, 0], 'glass');
+      for (const y of [0.575, 2.02]) p.box(DARK, [w, 0.018, 0.02], [0, y, 0], 'metal');
+      for (const s of [-1, 1]) p.box(DARK, [0.018, 1.46, 0.02], [s * (w / 2 - 0.009), 1.297, 0], 'metal');
+      break;
     case 'towel-rail':
       for (const s of [-1, 1]) p.box(DARK, [0.02, 1.0, 0.02], [s * (w / 2 - 0.01), 1.3, 0], 'metal');
       for (let i = 0; i < 7; i++) p.box(DARK, [w, 0.018, 0.018], [0, 0.86 + i * 0.145, 0], 'metal');
