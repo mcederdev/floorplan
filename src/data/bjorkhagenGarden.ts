@@ -1,5 +1,5 @@
 import type { Garden } from '../types/architecture';
-import { SIDE, type Entry } from './bjorkhagenFurniture';
+import { placeFurniture, type Entry } from './furnish';
 
 /** Garden of Villa Björkhagen, in the coordinates of the whole house (north is negative y) */
 
@@ -90,8 +90,6 @@ const ENTRIES: Entry[] = [
   ['boulder', 5.2, -0.2, 's', 0.7],
 ];
 
-const cm = (n: number) => Number(n.toFixed(2));
-
 export const BJORKHAGEN_GARDEN: Garden = {
   ...PLOT,
   areas: [
@@ -120,13 +118,5 @@ export const BJORKHAGEN_GARDEN: Garden = {
     { id: 'st-vast', x: 6.45, y: -4.45, width: 0, depth: 7.87, gates: [{ offset: 1.35, width: 1.0 }, { offset: 6.8, width: 1.0 }] },
     { id: 'st-jacuzzi', x: -1.2, y: -0.5, width: 1.2, depth: 0, gates: [{ offset: 0, width: 1.2 }] },
   ],
-  furniture: ENTRIES.map(([kind, x, y, facing, width, depth, color]) => ({
-    kind,
-    x: cm(x - PLOT.x),
-    y: cm(y - PLOT.y),
-    facing: SIDE[facing],
-    ...(width && { width }),
-    ...(depth && { depth }),
-    ...(color && { color }),
-  })),
+  furniture: placeFurniture(PLOT, ENTRIES),
 };

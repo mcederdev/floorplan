@@ -2,6 +2,7 @@ import type { HouseProject } from '../types/architecture';
 import { furnishBjorkhagen } from './bjorkhagenFurniture';
 import { turnProjectAround } from '../utils/geometry';
 import { BJORKHAGEN_GARDEN } from './bjorkhagenGarden';
+import { LARKBACKEN } from './larkbacken';
 
 /**
  * Villa Björkhagen as it was first drawn, with the terrace and the pool in the north. The template
@@ -470,8 +471,12 @@ const BJORKHAGEN = furnishBjorkhagen({
   garden: BJORKHAGEN_GARDEN,
 });
 
+/** Houses that can always be opened from the top bar, also when they are not among the saved projects */
+export const MAIN_HOUSE_IDS = ['villa-bjorkhagen', 'villa-larkbacken'];
+
 export const PRESET_PROJECTS: HouseProject[] = [
   turnProjectAround(BJORKHAGEN),
+  LARKBACKEN,
   {
     id: 'funkis-solbacken',
     name: 'Villa Solbacken',

@@ -21,7 +21,7 @@ import {
 import { FloorPlan2D, type FloorPlan2DHandle } from './components/FloorPlan2D';
 import { askArchitect } from './utils/architect';
 import { isInClaude, saveFile } from './utils/claudeHost';
-import { ACTIVE_KEY, STORAGE_KEY, loadInitialState } from './utils/projectStore';
+import { ACTIVE_KEY, STORAGE_KEY, listHouses, loadInitialState } from './utils/projectStore';
 import { useCloudProjects } from './utils/useCloudProjects';
 import type { HouseViewer3DHandle } from './components/HouseViewer3D';
 import { ElevationView } from './components/ElevationView';
@@ -29,6 +29,7 @@ import { AreaSchedule } from './components/AreaSchedule';
 import { ArchitectPanel } from './components/ArchitectPanel';
 import { RoomInspector } from './components/RoomInspector';
 import { ExportModal } from './components/ExportModal';
+import { HouseSwitcher } from './components/HouseSwitcher';
 import {
   calcTotalArea,
   getBounds,
@@ -291,6 +292,20 @@ export default function App() {
     [project, messages, activeFloor, commitProjectChange, showToast]
   );
 
+  function openHouse(house: HouseProject) {
+    // An answer about the house that is left behind must not bring it back
+    architectRequest.current?.abort();
+    setProject(house);
+    setActiveFloor(1);
+    setSelectedRoomId(null);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setMessages([createWelcomeMessage(house)]);
+    setSuggestedPrompts(INITIAL_SUGGESTIONS);
+    setArchitectError(null);
+    showToast(`Öppnade ${house.name}`);
+  }
+
   async function download(filename: string, data: Blob, message: string) {
     const name = project.name.toLowerCase().replace(/\s+/g, '-');
     showToast((await saveFile(`${name}${filename}`, data)) ? message : 'Filen sparades inte');
@@ -340,18 +355,26 @@ export default function App() {
   return (
     <div className="flex flex-col h-dvh w-full overflow-hidden bg-[#F4F5F7]">
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="no-print h-14 px-5 bg-white border-b border-[#DADDE2] flex items-center justify-between gap-8 shrink-0">
-        {/* Zone 1: Single text wordmark */}
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveTab('plan');
-          }}
-          className="font-display text-lg font-bold tracking-tight text-[#17191D] whitespace-nowrap shrink-0"
-        >
-          Ritstudio
-        </a>
+      <header className="no-print h-14 px-5 bg-white border-b border-[#DADDE2] flex items-center justify-between gap-3 sm:gap-8 shrink-0">
+        {/* Zone 1: Single text wordmark and the open house */}
+        <div className="flex items-center gap-3 min-w-0">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('plan');
+            }}
+            className="font-display text-lg font-bold tracking-tight text-[#17191D] whitespace-nowrap shrink-0"
+          >
+            Ritstudio
+          </a>
+          <HouseSwitcher
+            houses={listHouses(savedProjects.map((p) => (p.id === project.id ? project : p)))}
+            activeId={project.id}
+            onSelect={openHouse}
+            onMore={() => setShowExport(true)}
+          />
+        </div>
 
         {/* Zone 2: Clean single-line navigation tabs */}
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
@@ -391,6 +414,7 @@ export default function App() {
         <main className="flex-1 min-w-0 h-full relative">
           {activeTab === 'plan' && (
             <FloorPlan2D
+              key={project.id}
               ref={planRef}
               project={project}
               activeFloor={activeFloor}
@@ -424,6 +448,7 @@ export default function App() {
               }
             >
             <HouseViewer3D
+              key={project.id}
               ref={viewer3dRef}
               project={project}
               onChangeFacade={(facadeMaterial: FacadeMaterial) =>
@@ -597,15 +622,7 @@ export default function App() {
           project={project}
           savedProjects={savedProjects}
           onClose={() => setShowExport(false)}
-          onSelectProject={(proj) => {
-            setProject(proj);
-            setActiveFloor(1);
-            setSelectedRoomId(null);
-            setHistoryPast([]);
-            setHistoryFuture([]);
-            setMessages([createWelcomeMessage(proj)]);
-            showToast(`Öppnade ${proj.name}`);
-          }}
+          onSelectProject={openHouse}
           onDeleteSavedProject={(id) => {
             deleteFromCloud(id);
             const next = savedProjects.filter((p) => p.id !== id);
