@@ -208,7 +208,7 @@ export interface Fireplace {
   corner: 'north-east' | 'north-west' | 'south-east' | 'south-west';
 }
 
-/** Windowless wall with a wall-mounted TV, speakers around it and a sofa facing it */
+/** Windowless wall with a wall-mounted TV, its sound system and a sofa facing it */
 export interface MediaWall {
   id: string;
   label: string;
@@ -221,7 +221,7 @@ export interface MediaWall {
   facing: WallSide;
   /** Screen diagonal in inches */
   screenInches: number;
-  /** Front, rear and bass speakers around the sofa (5.1) */
+  /** Front, rear and bass speakers around the sofa (5.1), otherwise a soundbar on the wall under the TV */
   surround: boolean;
   /** Meters from the screen to the middle of the sofa */
   seatDistance: number;
