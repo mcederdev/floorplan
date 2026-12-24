@@ -96,6 +96,8 @@ export default function App() {
   const architectRequest = useRef<AbortController | null>(null);
   const planRef = useRef<FloorPlan2DHandle | null>(null);
   const viewer3dRef = useRef<HouseViewer3DHandle | null>(null);
+  // The buttons for the walk need the corners to themselves
+  const [isWalking, setIsWalking] = useState(false);
 
   // Persist projects to localStorage
   useEffect(() => {
@@ -450,6 +452,7 @@ export default function App() {
             <HouseViewer3D
               key={project.id}
               ref={viewer3dRef}
+              onWalk={setIsWalking}
               project={project}
               onChangeFacade={(facadeMaterial: FacadeMaterial) =>
                 commitProjectChange(
@@ -497,7 +500,7 @@ export default function App() {
           )}
 
           {/* Reopen architect button when panel collapsed */}
-          {!showArchitect && (
+          {!showArchitect && !isWalking && (
             <button
               onClick={() => setShowArchitect(true)}
               className="no-print absolute top-4 right-4 z-20 hidden lg:inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#DADDE2] shadow-sm rounded-md text-xs font-medium text-[#17191D] hover:bg-[#F4F5F7] cursor-pointer"
@@ -573,7 +576,7 @@ export default function App() {
         </button>
       </nav>
       {/* Tablets have the top tabs but no side panel */}
-      {!showArchitect && (
+      {!showArchitect && !isWalking && (
         <button
           onClick={() => setShowArchitect(true)}
           className="no-print hidden md:inline-flex lg:hidden fixed bottom-14 right-4 z-30 items-center gap-1.5 px-3.5 py-2.5 bg-white border border-[#DADDE2] shadow-md rounded-full text-xs font-medium text-[#17191D] cursor-pointer"

@@ -14,7 +14,7 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   worktop: { label: 'Bänkskiva', width: 2.4, depth: 0.62, layer: 'floor' },
   cabinet: { label: 'Underskåp', width: 0.6, depth: 0.6, layer: 'floor' },
   sink: { label: 'Diskho', width: 0.8, depth: 0.6, layer: 'floor' },
-  hob: { label: 'Spis med ugn', width: 0.8, depth: 0.6, layer: 'floor' },
+  hob: { label: 'Spishäll', width: 0.8, depth: 0.6, layer: 'floor' },
   dishwasher: { label: 'Diskmaskin', width: 0.6, depth: 0.6, layer: 'floor' },
   'wine-fridge': { label: 'Vinkyl', width: 0.6, depth: 0.6, layer: 'floor' },
   fridge: { label: 'Kyl', width: 0.6, depth: 0.6, layer: 'floor' },

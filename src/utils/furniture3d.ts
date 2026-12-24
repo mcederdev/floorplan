@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { MediaWall } from '../types/architecture';
 import { buildFurnishings } from './furnishings3d';
 import { getScreenSize, type getMediaLayout } from './geometry';
+import { markMoving } from './doors3d';
+import { markLight } from './roomLight';
+import { getNamedThingId } from './things';
 
 export interface FurnitureMaterials {
   linen: THREE.Material;
@@ -115,6 +118,44 @@ export function buildRug(w: number, d: number, m: FurnitureMaterials): THREE.Gro
   return g;
 }
 
+/** Evening over a lake, for a TV that is on */
+function createTvPicture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 288;
+  const c = canvas.getContext('2d')!;
+  const sky = c.createLinearGradient(0, 0, 0, 170);
+  sky.addColorStop(0, '#2F5C93');
+  sky.addColorStop(0.6, '#E59A6B');
+  sky.addColorStop(1, '#FBD9A0');
+  c.fillStyle = sky;
+  c.fillRect(0, 0, 512, 170);
+  c.fillStyle = '#FFF3D0';
+  c.beginPath();
+  c.arc(330, 138, 20, 0, Math.PI * 2);
+  c.fill();
+  const lake = c.createLinearGradient(0, 170, 0, 288);
+  lake.addColorStop(0, '#E8AE7C');
+  lake.addColorStop(1, '#274A6E');
+  c.fillStyle = lake;
+  c.fillRect(0, 170, 512, 118);
+  for (const [color, base, height, step] of [['#54688A', 170, 52, 90], ['#2C4650', 172, 26, 37]] as const) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.moveTo(0, base);
+    for (let x = 0; x <= 512; x += 8) {
+      c.lineTo(x, base - height * (0.45 + 0.35 * Math.sin(x / step) + 0.2 * Math.sin(x / (step * 0.37) + 1)));
+    }
+    c.lineTo(512, base);
+    c.fill();
+  }
+  c.fillStyle = '#FFE9BC';
+  for (let i = 0; i < 12; i++) c.fillRect(330 - 22 + (i % 3) * 5, 178 + i * 8, 44 - (i % 4) * 8, 2);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /**
  * TV on a wall with a bench, sofa and either 5.1 speakers or a wall-mounted soundbar. The wall face is at local z = 0
  * and the screen faces local +z.
@@ -130,8 +171,9 @@ export function buildMediaCorner(
     color: 0x10161f,
     roughness: 0.18,
     metalness: 0.3,
-    emissive: 0x1a2a40,
-    emissiveIntensity: 0.5,
+    emissive: 0xffffff,
+    emissiveMap: createTvPicture(),
+    emissiveIntensity: 0,
   });
   const coneMat = new THREE.MeshStandardMaterial({ color: 0x3c4148, roughness: 0.5 });
 
@@ -140,7 +182,17 @@ export function buildMediaCorner(
   // Oak panel behind the screen hides the cables
   box(g, m.wood, [layout.benchWidth + 0.02, 1.5, 0.03], [0, 1.18, 0.015]);
   box(g, black, [screen.width + 0.03, screen.height + 0.03, 0.05], [0, tvY, 0.06]);
-  box(g, screenMat, [screen.width, screen.height, 0.01], [0, tvY, 0.088]);
+  const picture = new THREE.Mesh(new THREE.BoxGeometry(screen.width, screen.height, 0.01), screenMat);
+  picture.position.set(0, tvY, 0.088);
+  g.add(picture);
+  const id = getNamedThingId(wall.id);
+  markMoving(picture, id, (on) => {
+    screenMat.emissiveIntensity = on * 0.9;
+  });
+  const shine = new THREE.Object3D();
+  shine.position.set(0, tvY, 0.5);
+  markLight(shine, { id, power: 0.35, reach: 3.5 });
+  g.add(shine);
   box(g, m.wood, [layout.benchWidth, 0.3, 0.4], [0, 0.33, 0.21]);
 
   const cone = (r: number, x: number, y: number, z: number, towards: 1 | -1) => {

@@ -92,6 +92,8 @@ function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
     const width = meters(o.width, 1.2, 0.5, Math.max(0.5, wall - 0.3));
     const old = previous?.openings.find((q) => q.id === o.id);
     const pocket = o.pocket ?? old?.pocket;
+    const cover = o.cover === null ? undefined : o.cover ?? old?.cover;
+    const coverStack = o.coverStack ?? old?.coverStack;
     const height = (key: 'sill' | 'head', max: number) => {
       if (o[key] === null) return {};
       const value = o[key] ?? old?.[key];
@@ -104,6 +106,8 @@ function cleanRoom(raw: Raw, idx: number, previous: Room | undefined): Room {
       offset: meters(o.offset, 0.4, 0.15, Math.max(0.15, wall - width - 0.1)),
       width,
       ...(pocket && { pocket: oneOf(pocket, ['start', 'end'], 'start') }),
+      ...(cover && { cover: oneOf(cover, ['roller', 'slats'], 'roller') }),
+      ...(cover && coverStack && { coverStack: oneOf(coverStack, ['start', 'end'], 'end') }),
       ...height('sill', 2),
       ...height('head', 2.6),
     };
@@ -277,6 +281,7 @@ export function sanitizeArchitectProject(
     pocket: oneOf(w.pocket, ['west', 'east'], prev?.pocket ?? 'west'),
     pocketWidth: meters(w.pocketWidth, prev?.pocketWidth ?? 1.8, 0.8, 4),
     panels: Math.round(meters(w.panels, prev?.panels ?? 4, 2, 10)),
+    ...((typeof w.slats === 'boolean' ? w.slats : prev?.slats) && { slats: true }),
   }));
   const skylights = merge<Skylight>('skylights', 16, (s, i) => ({
     id: text(s.id, `takfonster-${i}`),

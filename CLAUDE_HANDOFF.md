@@ -50,6 +50,10 @@
 - `src/utils/sun.ts` gives the real position of the sun in Stockholm for three days of the year and the share of an area that the house leaves in the sun. The sun study in `HouseViewer3D.tsx` uses it instead of the light presets.
 - "Gå runt i huset" (replaced the guided tour): `src/utils/walk.ts` builds a map of solid boxes, floors, steps and doors from the project data, `walkControls.ts` moves the camera, `WalkOverlay.tsx` has the stick and buttons. New walls, stairs or furniture kinds that are drawn in 3D must also be known to `walk.ts`.
 - Every door leaf is marked with `markDoor` (`doors3d.ts`) and has the same id there as in the walk map. Doors, sliding glass doors, pool gates and the workshop door all open.
+- Things that can be used in the walk (`things.ts`): lamps, TV, oven, microwave, fridge, dishwasher, washer, wardrobes, sofa bed, taps, fire, curtains, blinds. `getThings` gives the walk map what each piece of furniture can do, and `furnishings3d.ts` moves the same part through `Piece.moving()` / `mountMove` (`piece3d.ts`) under the same id. A new thing needs both. Things cannot be reached through walls, and one that needs floor (the sofa bed) refuses while someone stands there.
+- `Opening.cover: 'roller' | 'slats'` and `GlassWall.slats` hang roller blinds or vertical slats inside a window (`covers.ts`, `covers3d.ts`). Slats have three states: aside, angled, closed. `coverStack` picks the side they gather on.
+- Lamp light is added in the materials' shader (`roomLight.ts`) and kept inside the lamp's own room, instead of one `PointLight` each. Lamps come on by themselves at Skymning. The house button in the walk switches day/evening, all lamps and all covers.
+- A `hob` is only a cooktop with drawers. The oven is in `oven-tower` (one oven and a microwave). One oven per kitchen, in every house.
 
 ### Garden
 - `HouseProject.garden` holds `areas` (deck, pool, gravel, bed, paving, carport) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.

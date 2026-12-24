@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { DoorClosed, DoorOpen, SlidersHorizontal, X } from 'lucide-react';
+import { Blinds, DoorClosed, DoorOpen, Hand, House, Lightbulb, SlidersHorizontal, X } from 'lucide-react';
 import { DEFAULT_LOOK, MAX_LOOK_SPEED, MIN_LOOK_SPEED, type LookAxis, type LookSettings } from '../utils/lookSettings';
 import type { WalkPlace } from '../utils/walk';
 
@@ -109,24 +109,93 @@ function LookPanel({ look, onChange }: { look: LookSettings; onChange: (look: Lo
   );
 }
 
+export interface HouseSwitches {
+  dusk: boolean;
+  lamps: boolean;
+  covers: boolean;
+}
+
+/** Switches for everything of one kind: the time of day, all lamps and all blinds */
+function HousePanel({
+  state,
+  hasCovers,
+  onChange,
+}: {
+  state: HouseSwitches;
+  hasCovers: boolean;
+  onChange: (next: Partial<HouseSwitches>) => void;
+}) {
+  const rows = [
+    { key: 'dusk', name: 'Tid på dygnet', off: 'Dag', on: 'Kväll' },
+    { key: 'lamps', name: 'Alla lampor', off: 'Släckta', on: 'Tända' },
+    ...(hasCovers ? [{ key: 'covers', name: 'Gardiner', off: 'Uppe', on: 'Nere' } as const] : []),
+  ] as const;
+  return (
+    <div className="pointer-events-auto absolute right-0 top-[52px] w-full max-w-[320px] rounded-xl border border-[#DADDE2] bg-white px-4 py-2 text-[#17191D] shadow-lg">
+      {rows.map(({ key, name, off, on }, i) => (
+        <div key={key} className={`flex items-center justify-between gap-3 py-2 ${i ? 'border-t border-[#E1E4E8]' : ''}`}>
+          <span className="text-sm font-medium">{name}</span>
+          <div className="flex rounded-lg bg-[#F0F2F5] p-1">
+            {[false, true].map((value) => (
+              <button
+                key={String(value)}
+                onClick={() => onChange({ [key]: value })}
+                aria-pressed={state[key] === value}
+                className={`h-9 rounded-md px-3 text-sm font-medium cursor-pointer ${
+                  state[key] === value ? 'bg-[#274C77] text-white' : 'text-[#555B66] hover:bg-[#E1E4E8]'
+                }`}
+              >
+                {value ? on : off}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface WalkOverlayProps {
   places: WalkPlace[];
   place?: WalkPlace;
   /** What the door ahead is called, and whether it is open */
   door?: { label: string; open: boolean };
+  /** What can be done with the thing in view */
+  thing?: { action: string; kind?: 'lamp' | 'cover' };
+  house: HouseSwitches;
+  hasCovers: boolean;
   showHint: boolean;
   look: LookSettings;
   onLook: (look: LookSettings) => void;
   onGoTo: (place: WalkPlace) => void;
   onDoor: () => void;
+  onThing: () => void;
+  onHouse: (next: Partial<HouseSwitches>) => void;
   onStick: (x: number, y: number) => void;
   onLeave: () => void;
 }
 
 /** Controls on top of the 3D view while someone walks around in the house */
-export function WalkOverlay({ places, place, door, showHint, look, onLook, onGoTo, onDoor, onStick, onLeave }: WalkOverlayProps) {
+export function WalkOverlay({
+  places,
+  place,
+  door,
+  thing,
+  house,
+  hasCovers,
+  showHint,
+  look,
+  onLook,
+  onGoTo,
+  onDoor,
+  onThing,
+  onHouse,
+  onStick,
+  onLeave,
+}: WalkOverlayProps) {
   const groups = [...new Set(places.map((p) => p.group))];
-  const [showLook, setShowLook] = useState(false);
+  const [panel, setPanel] = useState<'look' | 'house' | null>(null);
+  const ThingIcon = thing?.kind === 'lamp' ? Lightbulb : thing?.kind === 'cover' ? Blinds : Hand;
   const [touch] = useState(() => window.matchMedia('(any-pointer: coarse)').matches);
   return (
     <>
@@ -155,17 +224,25 @@ export function WalkOverlay({ places, place, door, showHint, look, onLook, onGoT
           ))}
         </select>
         <div className="flex shrink-0 gap-2">
-          <button
-            onClick={() => setShowLook((s) => !s)}
-            aria-expanded={showLook}
-            aria-label="Inställningar för styrningen"
-            title="Inställningar för styrningen"
-            className={`pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-lg border shadow-sm cursor-pointer ${
-              showLook ? 'border-[#274C77] bg-[#274C77] text-white' : 'border-[#DADDE2] bg-white text-[#17191D] hover:bg-[#F0F2F5]'
-            }`}
-          >
-            <SlidersHorizontal className="h-5 w-5" />
-          </button>
+          {(
+            [
+              ['house', 'Lampor, gardiner och tid på dygnet', House],
+              ['look', 'Inställningar för styrningen', SlidersHorizontal],
+            ] as const
+          ).map(([name, title, Icon]) => (
+            <button
+              key={name}
+              onClick={() => setPanel((p) => (p === name ? null : name))}
+              aria-expanded={panel === name}
+              aria-label={title}
+              title={title}
+              className={`pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-lg border shadow-sm cursor-pointer ${
+                panel === name ? 'border-[#274C77] bg-[#274C77] text-white' : 'border-[#DADDE2] bg-white text-[#17191D] hover:bg-[#F0F2F5]'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
           <button
             onClick={onLeave}
             className="pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-lg bg-[#17191D] px-3.5 text-sm font-medium text-white shadow-sm hover:bg-[#2B2F36] cursor-pointer"
@@ -174,30 +251,42 @@ export function WalkOverlay({ places, place, door, showHint, look, onLook, onGoT
             Avsluta
           </button>
         </div>
-        {showLook && <LookPanel look={look} onChange={onLook} />}
+        {panel === 'look' && <LookPanel look={look} onChange={onLook} />}
+        {panel === 'house' && <HousePanel state={house} hasCovers={hasCovers} onChange={onHouse} />}
       </div>
 
       <div className="pointer-events-none absolute inset-x-5 bottom-5 z-20 flex flex-col gap-3">
-        {showHint && !showLook && (
+        {showHint && !panel && (
           <p className="self-center rounded-xl bg-[#17191D]/90 px-4 py-2.5 text-center text-sm text-white shadow-lg">
             {touch
-              ? 'Gå med spaken. Dra i bilden för att titta runt. Tryck på en dörr för att öppna den.'
-              : 'Gå med W A S D eller piltangenterna. Dra i bilden för att titta runt. Klicka på en dörr eller tryck E för att öppna den.'}
+              ? 'Gå med spaken. Dra i bilden för att titta runt. Tryck på dörrar, lampor, gardiner och skåp för att använda dem.'
+              : 'Gå med W A S D eller piltangenterna. Dra i bilden för att titta runt. Klicka på dörrar, lampor, gardiner och skåp, eller tryck E.'}
           </p>
         )}
         <div className="flex h-[124px] items-end justify-between gap-4">
           <div className="pointer-events-auto">
             {touch && <ThumbStick onChange={onStick} />}
           </div>
-          {door && (
-            <button
-              onClick={onDoor}
-              className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-xl bg-[#274C77] px-4 text-sm font-semibold text-white shadow-lg hover:bg-[#1E3B5C] cursor-pointer"
-            >
-              {door.open ? <DoorClosed className="h-5 w-5" /> : <DoorOpen className="h-5 w-5" />}
-              {door.open ? 'Stäng' : 'Öppna'} {door.label}
-            </button>
-          )}
+          <div className="flex min-w-0 flex-col items-end gap-2">
+            {thing && (
+              <button
+                onClick={onThing}
+                className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-xl border border-[#DADDE2] bg-white px-4 text-sm font-semibold text-[#17191D] shadow-lg hover:bg-[#F0F2F5] cursor-pointer"
+              >
+                <ThingIcon className="h-5 w-5 shrink-0" />
+                {thing.action}
+              </button>
+            )}
+            {door && (
+              <button
+                onClick={onDoor}
+                className="pointer-events-auto inline-flex h-12 items-center gap-2 rounded-xl bg-[#274C77] px-4 text-sm font-semibold text-white shadow-lg hover:bg-[#1E3B5C] cursor-pointer"
+              >
+                {door.open ? <DoorClosed className="h-5 w-5" /> : <DoorOpen className="h-5 w-5" />}
+                {door.open ? 'Stäng' : 'Öppna'} {door.label}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </>

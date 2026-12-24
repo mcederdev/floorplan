@@ -3,13 +3,15 @@ import { DEFAULT_LOOK, type LookAxis } from './lookSettings';
 import {
   EYE_H,
   getDoorAhead,
-  getDoorAlong,
+  getTarget,
+  getThingAhead,
   getPlaceAt,
   walk,
   type Walker,
   type WalkDoor,
   type WalkMap,
   type WalkPlace,
+  type WalkThing,
 } from './walk';
 
 const SPEED = 1.8;
@@ -35,8 +37,9 @@ const KEYS: Record<string, 'ahead' | 'back' | 'left' | 'right' | 'turnLeft' | 't
 interface WalkEvents {
   isOpen: (door: string) => boolean;
   onDoor: (door: WalkDoor) => void;
-  /** Called when the place or the door ahead has changed */
-  onSight: (place: WalkPlace | undefined, door: WalkDoor | undefined) => void;
+  onThing: (thing: WalkThing) => void;
+  /** Called when the place, the door ahead or what you look at has changed */
+  onSight: (place: WalkPlace | undefined, door: WalkDoor | undefined, thing: WalkThing | undefined) => void;
   requestRender: () => void;
 }
 
@@ -54,6 +57,7 @@ export class WalkControls {
   private last = 0;
   private seen: string | undefined;
   private ahead: WalkDoor | undefined;
+  private facing: WalkThing | undefined;
 
   constructor(
     private map: WalkMap,
@@ -135,10 +139,17 @@ export class WalkControls {
     const place = getPlaceAt(this.map, this.at);
     const door = getDoorAhead(this.map, this.at, this.yaw);
     this.ahead = door;
-    const sight = `${place?.id}/${door?.id}`;
+    const level = Math.cos(this.pitch);
+    const thing = getThingAhead(
+      this.map,
+      { ...this.at, z: this.eye },
+      { x: -Math.sin(this.yaw) * level, y: -Math.cos(this.yaw) * level, z: Math.sin(this.pitch) }
+    );
+    this.facing = thing;
+    const sight = `${place?.id}/${door?.id}/${thing?.id}`;
     if (sight !== this.seen) {
       this.seen = sight;
-      this.events.onSight(place, door);
+      this.events.onSight(place, door, thing);
     }
     return moving || this.eye !== goal || on('turnLeft') + on('turnRight') > 0;
   }
@@ -177,8 +188,10 @@ export class WalkControls {
       this.camera
     );
     const { origin: o, direction: d } = ray.ray;
-    const door = getDoorAlong(this.map, { x: o.x, y: o.z, z: o.y }, { x: d.x, y: d.z, z: d.y }, this.events.isOpen);
-    if (door) this.events.onDoor(door);
+    const target = getTarget(this.map, { x: o.x, y: o.z, z: o.y }, { x: d.x, y: d.z, z: d.y }, this.events.isOpen);
+    if (!target) return;
+    if ('thing' in target) this.events.onThing(target);
+    else this.events.onDoor(target);
   };
 
   private onCancel = (e: PointerEvent) => {
@@ -188,7 +201,11 @@ export class WalkControls {
   private onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select')) return;
-    if (e.code === 'KeyE' && this.ahead && !e.repeat) this.events.onDoor(this.ahead);
+    if (e.code === 'KeyE' && !e.repeat) {
+      if (this.ahead) this.events.onDoor(this.ahead);
+      else if (this.facing) this.events.onThing(this.facing);
+    }
+    if (e.code === 'KeyF' && this.facing && !e.repeat) this.events.onThing(this.facing);
     const key = KEYS[e.code];
     if (!key) return;
     e.preventDefault();
