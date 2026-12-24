@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DEFAULT_LOOK, type LookAxis } from './lookSettings';
 import {
   EYE_H,
   getDoorAhead,
@@ -43,6 +44,7 @@ interface WalkEvents {
 export class WalkControls {
   /** Thumb stick, -1 to 1: right and forwards */
   stick = { x: 0, y: 0 };
+  look = DEFAULT_LOOK;
   private at: Walker;
   private yaw: number;
   private pitch = 0;
@@ -155,10 +157,11 @@ export class WalkControls {
     drag.x = e.clientX;
     drag.y = e.clientY;
     drag.moved += Math.abs(dx) + Math.abs(dy);
-    // You look the way you drag
+    // You look the way you drag, unless the axis is flipped
+    const rate = ({ speed, flip }: LookAxis) => (flip ? -speed : speed);
     const turn = (this.camera.fov * Math.PI) / 180 / (this.canvas.clientHeight || 600);
-    this.yaw -= dx * turn * 1.6;
-    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - dy * turn * 1.3));
+    this.yaw -= dx * turn * 1.6 * rate(this.look.x);
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - dy * turn * 1.3 * rate(this.look.y)));
     this.events.requestRender();
   };
 

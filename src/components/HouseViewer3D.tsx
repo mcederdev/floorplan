@@ -102,6 +102,7 @@ import {
   type WalkMap,
   type WalkPlace,
 } from '../utils/walk';
+import { loadLook, saveLook } from '../utils/lookSettings';
 import { WalkControls } from '../utils/walkControls';
 import { WalkOverlay } from './WalkOverlay';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
@@ -393,6 +394,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [walkMap, setWalkMap] = useState<WalkMap | null>(null);
     const [walkPlace, setWalkPlace] = useState<WalkPlace | undefined>();
     const [walkDoor, setWalkDoor] = useState<{ door: WalkDoor; open: boolean } | undefined>();
+    const [look, setLook] = useState(loadLook);
     const [walkHint, setWalkHint] = useState(true);
     const walkRef = useRef<WalkControls | null>(null);
     /** Standard furniture of rooms without furniture of their own, as solid boxes */
@@ -3552,6 +3554,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         },
         requestRender: () => requestRenderRef.current(),
       });
+      walk.look = look;
       walkRef.current = walk;
       requestRenderRef.current();
       const timer = window.setTimeout(() => setWalkHint(false), 12000);
@@ -3599,6 +3602,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               }
             }
             showHint={walkHint}
+            look={look}
+            onLook={(next) => {
+              setLook(next);
+              saveLook(next);
+              if (walkRef.current) walkRef.current.look = next;
+            }}
             onGoTo={(place) => {
               const spot = getStandpoint(walkMap, place);
               if (spot) walkRef.current?.goTo(spot);
