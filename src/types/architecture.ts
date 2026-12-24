@@ -25,7 +25,7 @@ export type FloorFinish = 'oak' | 'tile' | 'concrete' | 'pine' | 'stone';
 
 export type WallSide = 'north' | 'south' | 'east' | 'west';
 
-export type OpeningType = 'window' | 'door' | 'sliding-door' | 'front-door' | 'arch';
+export type OpeningType = 'window' | 'door' | 'pocket-door' | 'sliding-door' | 'front-door' | 'arch';
 
 export interface Opening {
   id: string;
@@ -37,6 +37,8 @@ export interface Opening {
   /** Windows: lower and upper edge above the floor in meters, otherwise the standard height */
   sill?: number;
   head?: number;
+  /** Pocket doors: the end of the opening where the door slides into the wall, `start` is west or north */
+  pocket?: 'start' | 'end';
 }
 
 export type FurnishingKind =
@@ -461,6 +463,7 @@ export const WALL_SIDE_LABELS: Record<WallSide, string> = {
 export const OPENING_TYPE_LABELS: Record<OpeningType, string> = {
   window: 'Fönster',
   door: 'Innerdörr',
+  'pocket-door': 'Skjutdörr i vägg',
   'sliding-door': 'Skjutdörr (altan)',
   'front-door': 'Ytterdörr',
   arch: 'Öppet valv',

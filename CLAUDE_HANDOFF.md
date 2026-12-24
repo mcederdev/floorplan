@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 46, gives `ritstudio_projects_v46` / `ritstudio_active_id_v46`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 47, gives `ritstudio_projects_v47` / `ritstudio_active_id_v47`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -28,6 +28,7 @@
 - `HouseProject.glassWalls?: GlassWall[]` is a ground-floor facade of sliding panels that all park in a wall pocket. `getGlassPanels(wall, open)` gives panel positions (0 closed, 1 open); the 3D view has a slider for it, plan and facades draw it closed. The pocket must be wider than one panel. `getGlassPillars` gives the pillar between two walls on the same line.
 - `getStairLayout` in `stairs.ts` gives steps, railings and walking line of straight and spiral stairs for both the plan (`StairPlan.tsx`) and 3D (`stairs3d.ts`): `platforms`, `winders`, `floating`, `railings: 'both'`, `shape: 'spiral'`. `getRailingSpan` leaves a gap in a gallery railing where stairs arrive.
 - `Opening.sill` / `head` set the height of a window (`getOpeningHeights`, used by 3D and facades). Windows and sliding doors in exterior walls are real holes with clear glass (`cuts` in `HouseViewer3D.tsx`).
+- Inner doors are pocket doors at the user's request (`pocket-door`, `Opening.pocket` is the end it slides into). `getDoorPocket` gives the piece of wall that hides the door: no other opening there, and nothing hung on it from either side. The 3D view has a switch for them (`userData.pocketSlide`). Only the sauna keeps a hinged glass door that opens outwards. `op-8` between hall and family room is an arch.
 - Straight stairs: `Staircase.wellLength` makes the opening upstairs shorter than the stairs; use `getStairwell` for the opening. `firstFlight` picks the half with the first flight of a U-turn staircase.
 - `HouseProject.shading` adds outdoor screens and an awning (`shading3d.ts`). Parts marked with `markShade` only show while the Solskydd switch is down.
 - `Garden.fences` are straight glass fences with gates (`fence.ts` for plan and 3D, `fence3d.ts`). Keep climbable furniture a metre away on the outside.
@@ -55,7 +56,7 @@
 - A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v46)
+## Current State of Villa Björkhagen (v47)
 - **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
 - Carport `tr-carport` (`x:-8.2..-2.2, y:11.4..22.0`, 63.6 m2, 4.6 m from the plot edge) with a drive to the road. The closed room at the back is a 27 m2 workshop (`storage: 5`, `storageLabel`) with a window, a rooflight and a 2.2 m double door; its furniture is in the garden's list. It needs a building permit. `carport3d.ts` builds it, `workshop3d.ts` the tools.
 - Outdoor stairs from the fire pit up to the jacuzzi: `stairs` on `vb2-veranda`, placed by `getTerraceStairs` (relative to the terrace). `getJacuzzi` places the tub; `jacuzziEnd` keeps it at the right end when the house is mirrored.

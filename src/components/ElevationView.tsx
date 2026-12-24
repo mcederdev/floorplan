@@ -163,7 +163,7 @@ function buildFacade(project: HouseProject, side: WallSide) {
         : room.x + room.width;
       const start = horizontal ? room.x : room.y;
       for (const op of room.openings) {
-        if (op.side !== side || op.type === 'arch') continue;
+        if (op.side !== side || op.type === 'arch' || op.type === 'pocket-door') continue;
         const v0 = start + op.offset;
         const v1 = v0 + op.width;
         const isDoor = op.type === 'door' || op.type === 'front-door';

@@ -39,11 +39,11 @@ Fält i project:
 name, style, description: text
 roofType: "gable" | "shed" | "flat" | "hip"; roofPitchDeg: tal; ceilingHeight: tal
 facadeMaterial: "black-timber" | "falu-red" | "plaster" | "natural-wood"; roofColor, trimColor: "#rrggbb"
-rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides?, openPlanSides?, glassWallSides?, openings: [{ id, side, type, offset, width, sill?, head? }], furniture? }]
+rooms: [{ id, name, type, floor: 1|2, x, y, width, depth, floorFinish, openSides?, openPlanSides?, glassWallSides?, openings: [{ id, side, type, offset, width, sill?, head?, pocket? }], furniture? }]
   type: living | kitchen | dining | bedroom | master | bathroom | wc | hallway | laundry | office | storage | sauna | garage
   floorFinish: oak | tile | concrete | pine | stone
   side: north | south | east | west. openSides har glasräcke, openPlanSides saknar vägg, glassWallSides har glasvägg.
-  openings.type: window | door | sliding-door | front-door | arch. sill och head är ett fönsters under- och överkant i meter över golvet (normalt 0.83 och 2.21), t.ex. 0 och 2.58 för ett fönster från golv till tak
+  openings.type: window | door | pocket-door | sliding-door | front-door | arch. pocket-door är en innerdörr som skjuts in i väggen: pocket "start" är åt väster eller norr, "end" åt öster eller söder, och där behövs fri vägg lika bred som dörren plus 0.05 m. sill och head är ett fönsters under- och överkant i meter över golvet (normalt 0.83 och 2.21), t.ex. 0 och 2.58 för ett fönster från golv till tak
 terraces: [{ id, label, floor, x, y, width, depth, hasPergola, hasJacuzzi, furniture? }]
 voids: [{ id, label, x, y, width, depth, openToRidge, glazing: "tall"|"windows" }]
 staircases: [{ id, x, y, width, depth, shape: "straight"|"u-turn"|"spiral", startSide, firstFlight?: "west"|"east" }], där firstFlight är halvan som första loppet i en u-trappa ligger på. En rak trappa från north eller south kan ha platforms: { turn: "west"|"east", count: 3, depth, tread: 0.45 }, breda plattformar vid foten där trappan svänger in i rummet; lämna golvet fritt där. I stället för platforms kan den ha winders: { turn: "west"|"east", depth }, tre svängda steg i hörnet som tar mindre golv; sätt den andra till null vid byte. floating: true ger svävande steg i väggen, railings: "both" räcken på båda sidor när trappan står fritt. En spiraltrappa (spiral) är ungefär 2.1 x 2.1 m
