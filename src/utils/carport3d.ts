@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { GardenArea } from '../types/architecture';
+import { markDoor } from './doors3d';
 import { getDoorWidth, getStorageDepth } from './garden';
 import { mergePieces, noise, Piece } from './piece3d';
+import { getCarportDoorId } from './walk';
 
 export interface CarportMaterials {
   facade: THREE.Material;
@@ -66,7 +68,14 @@ export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterial
       const inner: [number, number, number] = [into[0] ? 0.02 : size[0], size[1], into[1] ? 0.02 : size[2] - thick * 2 + 0.02];
       p.box('#D8C09A', inner, [x + into[0] * (thick / 2 + 0.01), y, at + into[1] * (thick / 2 + 0.01)]);
     };
-    for (const s of [-1, 1]) wall([thick, wallH, back], s * (w / 2 - thick / 2), wallY, z, [-s, 0]);
+    wall([thick, wallH, back], screen * (w / 2 - thick / 2), wallY, z, [-screen, 0]);
+    // The wall towards the house has the door in it
+    const leaf = getDoorWidth(area) / 2;
+    const doorTop = 2.16;
+    const doorWall = -screen * (w / 2 - thick / 2);
+    for (const s of [-1, 1]) wall([thick, wallH, back / 2 - leaf], doorWall, wallY, z + (s * (back / 2 + leaf)) / 2, [screen, 0]);
+    solid(facade, [thick, WALL_H - doorTop, leaf * 2], doorWall, (WALL_H + doorTop) / 2, z);
+    p.box('#D8C09A', [0.02, WALL_H - doorTop, leaf * 2], [doorWall + screen * (thick / 2 + 0.01), (WALL_H + doorTop) / 2, z]);
     wall([w - thick * 2, wallH, thick], 0, wallY, front * (-d / 2 + back - thick / 2), [0, -front]);
     // Wide window over the workbench at the back
     for (const s of [-1, 1]) wall([beside - thick, wallH, thick], s * (w / 2 - thick - (beside - thick) / 2), wallY, rear, [0, front]);
@@ -84,19 +93,18 @@ export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterial
     p.box('#F4F9FC', [1.2, 0.02, 1.2], [0, WALL_H - 0.005, z], 'glow');
     for (const s of [-1, 1]) p.box('#FFF3DC', [0.08, 0.03, back * 0.5], [s * w * 0.3, WALL_H - 0.02, z], 'glow');
     // Double door towards the house, with a light above it. Wide enough for sheets in a workshop.
-    const leaf = getDoorWidth(area) / 2;
     const side = -screen * (w / 2);
     for (const s of [-1, 1]) {
-      // Seen from both sides of the wall
-      const inside = side + screen * 0.14;
-      p.box(SLAT, [0.05, 2.05, leaf - 0.02], [side, 1.1, z + (s * leaf) / 2]);
-      p.box(SLAT, [0.07, 2.05, leaf - 0.02], [inside + screen * 0.02, 1.1, z + (s * leaf) / 2]);
-      for (const x of [side - screen * 0.045, inside + screen * 0.075]) {
-        p.box(STEEL, [0.04, 0.3, 0.025], [x, 1.1, z + s * 0.07], 'metal');
-      }
+      p.box(STEEL, [thick + 0.05, doorTop - 0.04, 0.05], [doorWall, doorTop / 2 + 0.02, z + s * (leaf - 0.025)]);
+      const door = new Piece();
+      door.box(SLAT, [0.05, doorTop - 0.12, leaf - 0.06], [0, doorTop / 2 + 0.02, (-s * (leaf - 0.05)) / 2]);
+      for (const x of [-0.045, 0.045]) door.box(STEEL, [0.04, 0.3, 0.025], [x, 1.1, -s * (leaf - 0.13)], 'metal');
+      const hinged = mergePieces([{ piece: door, place: new THREE.Matrix4() }]);
+      hinged.position.set(side + screen * 0.03, 0, z + s * (leaf - 0.05));
+      markDoor(hinged, { id: getCarportDoorId(area.id), swing: s * screen * 1.7 });
+      group.add(hinged);
     }
-    p.box(STEEL, [0.045, 2.13, leaf * 2 + 0.1], [side - screen * 0.002, 1.1, z]);
-    p.box(STEEL, [0.05, 2.13, leaf * 2 + 0.1], [side + screen * 0.155, 1.1, z]);
+    p.box(STEEL, [thick + 0.05, 0.05, leaf * 2], [doorWall, doorTop - 0.01, z]);
     p.box(STEEL, [0.1, 0.07, 0.36], [side - screen * 0.05, 2.34, z], 'metal');
     p.box('#FFE2AE', [0.07, 0.012, 0.3], [side - screen * 0.055, 2.3, z], 'glow');
     // Charger between the cars

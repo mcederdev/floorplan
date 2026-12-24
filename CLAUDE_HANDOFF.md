@@ -46,7 +46,8 @@
 
 ### 3D tools
 - `src/utils/sun.ts` gives the real position of the sun in Stockholm for three days of the year and the share of an area that the house leaves in the sun. The sun study in `HouseViewer3D.tsx` uses it instead of the light presets.
-- The guided tour is a list of stops (`tour`) that reuse the camera presets. Touching the model ends it.
+- "Gå runt i huset" (replaced the guided tour): `src/utils/walk.ts` builds a map of solid boxes, floors, steps and doors from the project data, `walkControls.ts` moves the camera, `WalkOverlay.tsx` has the stick and buttons. New walls, stairs or furniture kinds that are drawn in 3D must also be known to `walk.ts`.
+- Every door leaf is marked with `markDoor` (`doors3d.ts`) and has the same id there as in the walk map. Doors, sliding glass doors, pool gates and the workshop door all open.
 
 ### Garden
 - `HouseProject.garden` holds `areas` (deck, pool, gravel, bed, paving, carport) in project coordinates and `furniture` relative to the plot's north-west corner. Mirroring goes through `flipGarden`.
