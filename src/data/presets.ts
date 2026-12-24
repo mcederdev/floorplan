@@ -67,10 +67,12 @@ const BJORKHAGEN = furnishBjorkhagen({
       x: 3.4,
       y: 9.2,
       width: 3.0,
-      depth: 5.2,
+      depth: 7.0,
       floorFinish: 'stone',
       openings: [
         { id: 'op-6', side: 'south', type: 'front-door', offset: 0.95, width: 1.1 },
+        // Smalt ljusinsläpp bredvid dörren
+        { id: 'op-6b', side: 'south', type: 'window', offset: 2.2, width: 0.6, sill: 0, head: 2.15 },
         { id: 'op-7', side: 'west', type: 'door', offset: 3.55, width: 0.9 },
         { id: 'op-8', side: 'north', type: 'door', offset: 1.2, width: 1.1 },
         // Stort öppet valv direkt mellan Entré / Hall och Kök & Matplats
@@ -85,10 +87,11 @@ const BJORKHAGEN = furnishBjorkhagen({
       x: 0,
       y: 12.0,
       width: 3.4,
-      depth: 2.4,
+      depth: 4.2,
       floorFinish: 'tile',
       openings: [
         { id: 'op-10', side: 'west', type: 'window', offset: 0.7, width: 1.0 },
+        { id: 'op-10c', side: 'west', type: 'window', offset: 2.5, width: 1.2, sill: 1.05 },
         { id: 'op-10b', side: 'south', type: 'window', offset: 1.2, width: 1.0 },
       ],
     },
@@ -184,7 +187,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 5.5,
       floorFinish: 'oak',
       openings: [
-        { id: 'op2-1', side: 'south', type: 'window', offset: 1.0, width: 2.2 },
+        // Skjutdörr ut på balkongen
+        { id: 'op2-1', side: 'south', type: 'sliding-door', offset: 2.1, width: 1.8 },
         { id: 'op2-4b', side: 'east', type: 'door', offset: 1.9, width: 0.9 },
         { id: 'op2-4', side: 'west', type: 'door', offset: 0.9, width: 0.9 },
       ],
@@ -431,9 +435,9 @@ const BJORKHAGEN = furnishBjorkhagen({
       id: 'vb2-balcony-s',
       label: 'Balkong mot entrén',
       floor: 2,
-      x: 6.4,
+      x: 0,
       y: 14.4,
-      width: 12.6,
+      width: 19.0,
       depth: 1.8,
     },
     {
