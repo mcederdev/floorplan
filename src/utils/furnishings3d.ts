@@ -566,11 +566,11 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 10 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
       p.box('#EEF1F1', [w - 0.1, 0.1, d - 0.1], [0, 0.09, 0], 'gloss');
       p.add(new THREE.ShapeGeometry(rounded(new THREE.Shape(), w - 0.13, d - 0.13, 0.2) as THREE.Shape, 10), '#A9D3E0', [0, 0.4, 0], 'gloss', up);
-      // Mixer and hand shower on the wall, a tray with a candle across the tub
-      p.box(BRASS, [0.26, 0.04, 0.05], [0, 0.8, -d / 2 + 0.03], 'metal');
-      p.box(BRASS, [0.03, 0.02, 0.2], [0, 0.78, -d / 2 + 0.12], 'metal');
-      p.tube(BRASS, 0.01, 0.01, 0.5, [0.3, 1.1, -d / 2 + 0.03], 'metal');
-      p.tube(BRASS, 0.045, 0.02, 0.05, [0.3, 1.36, -d / 2 + 0.06], 'metal', [1.1, 0, 0]);
+      // Mixer in the middle, hand shower at the end so that a window fits above, a tray with a candle across the tub
+      p.box(BRASS, [0.26, 0.04, 0.05], [0, 0.76, -d / 2 + 0.03], 'metal');
+      p.box(BRASS, [0.03, 0.02, 0.2], [0, 0.74, -d / 2 + 0.12], 'metal');
+      p.tube(BRASS, 0.01, 0.01, 0.5, [-w * 0.42, 1.1, -d / 2 + 0.03], 'metal');
+      p.tube(BRASS, 0.045, 0.02, 0.05, [-w * 0.42, 1.36, -d / 2 + 0.06], 'metal', [1.1, 0, 0]);
       p.box(OAK, [0.18, 0.02, d - 0.04], [-w * 0.2, height + 0.012, 0]);
       p.tube('#E9DFC9', 0.03, 0.03, 0.08, [-w * 0.2, height + 0.062, -0.1]);
       p.soft('#8A9A83', [0.24, 0.05, 0.3], [w / 2 - 0.16, height + 0.03, 0.02]);
