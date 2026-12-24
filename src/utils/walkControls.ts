@@ -155,10 +155,10 @@ export class WalkControls {
     drag.x = e.clientX;
     drag.y = e.clientY;
     drag.moved += Math.abs(dx) + Math.abs(dy);
-    // Dragging to the right looks to the right. Up and down, the picture follows the finger.
+    // You look the way you drag
     const turn = (this.camera.fov * Math.PI) / 180 / (this.canvas.clientHeight || 600);
     this.yaw -= dx * turn * 1.6;
-    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch + dy * turn * 1.3));
+    this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - dy * turn * 1.3));
     this.events.requestRender();
   };
 
