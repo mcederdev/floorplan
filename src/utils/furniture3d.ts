@@ -116,7 +116,7 @@ export function buildRug(w: number, d: number, m: FurnitureMaterials): THREE.Gro
 }
 
 /**
- * TV on a wall with a bench, sofa and optional 5.1 speakers. The wall face is at local z = 0
+ * TV on a wall with a bench, sofa and either 5.1 speakers or a wall-mounted soundbar. The wall face is at local z = 0
  * and the screen faces local +z.
  */
 export function buildMediaCorner(
@@ -168,7 +168,11 @@ export function buildMediaCorner(
       cone(0.055, u, 1.07, v - 0.085, -1);
     }
   } else {
-    box(g, black, [Math.min(1.1, screen.width), 0.07, 0.1], [0, 0.515, 0.2]);
+    // Soundbar on the wall, a few centimetres below the screen and clear of the bench
+    const { width, depth } = layout.soundbar;
+    const barY = tvY - screen.height / 2 - 0.085;
+    box(g, black, [width, 0.08, depth], [0, barY, 0.03 + depth / 2]);
+    box(g, coneMat, [width - 0.04, 0.05, 0.006], [0, barY, 0.03 + depth]);
   }
 
   const seat = wall.seatDistance;

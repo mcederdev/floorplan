@@ -1979,7 +1979,11 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                 const speaker = { fill: '#2B2E33', rx: 1.5 };
                 // The label stands clear of stairs above the TV
                 const stair = (project.staircases ?? []).find(
-                  (st) => m.x > st.x && m.x < st.x + st.width && m.y > st.y && m.y < st.y + st.depth
+                  (st) =>
+                    m.x + Math.abs(n.y) * 0.9 > st.x &&
+                    m.x - Math.abs(n.y) * 0.9 < st.x + st.width &&
+                    m.y + Math.abs(n.x) * 0.9 > st.y &&
+                    m.y - Math.abs(n.x) * 0.9 < st.y + st.depth
                 );
                 const labelAt = stair ? (n.x !== 0 ? stair.width : stair.depth) + 0.12 : 0.62;
                 const soft = { fill: 'rgba(255,255,255,0.85)', stroke: '#7A818C', strokeWidth: 1 };
@@ -2011,7 +2015,7 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                             height={0.4 * SCALE}
                             {...soft}
                           />
-                          {m.surround && (
+                          {m.surround ? (
                             <>
                               {layout.fronts.map(({ u, v }) => (
                                 <rect key={u} x={u * SCALE - 5} y={v * SCALE - 6.5} width={10} height={13} {...speaker} />
@@ -2022,6 +2026,14 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                                 <rect key={u} x={u * SCALE - 4} y={v * SCALE - 4} width={8} height={8} {...speaker} />
                               ))}
                             </>
+                          ) : (
+                            <rect
+                              x={(-layout.soundbar.width / 2) * SCALE}
+                              y={4}
+                              width={layout.soundbar.width * SCALE}
+                              height={layout.soundbar.depth * SCALE}
+                              {...speaker}
+                            />
                           )}
                         </>
                       )}

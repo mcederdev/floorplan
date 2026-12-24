@@ -3298,7 +3298,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       ...(workshop ? [{ text: 'Verkstaden', run: () => goToCamera('workshop') }] : []),
       { text: 'Entrén', run: () => goToCamera('entrance') },
       ...(livingRoom ? [{ text: 'Vardagsrummet', run: () => goToCamera('living') }] : []),
-      ...(mediaWall ? [{ text: 'Tv-väggen med surroundljud', run: () => goToCamera('media') }] : []),
+      ...(mediaWall ? [{ text: mediaWall.surround ? 'Tv-väggen med surroundljud' : 'Tv-väggen med soundbar', run: () => goToCamera('media') }] : []),
       ...(upperVoid ? [{ text: 'Utsikt från galleriet på plan 2', run: () => goToCamera('gallery') }] : []),
       ...(glassWall
         ? [

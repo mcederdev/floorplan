@@ -1085,6 +1085,7 @@ export function getMediaLayout(m: MediaWall) {
     benchWidth: Math.min(2 * front - 0.36, 2),
     fronts: [-front, front].map((u) => ({ u, v: 0.2 })),
     sub: { u: front + 0.02, v: 0.62 },
+    soundbar: { width: Math.min(1.3, getScreenSize(m.screenInches).width * 0.8), depth: 0.12 },
     rears: [-1, 1].map((s) => ({ u: s * (sofaWidth / 2 + 0.3), v: m.seatDistance + 0.25 })),
   };
 }
