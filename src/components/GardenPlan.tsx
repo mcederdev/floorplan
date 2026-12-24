@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Garden, GardenArea, GardenFence } from '../types/architecture';
 import { getCarportLayout } from '../utils/carport';
+import { getCarportPanels } from '../utils/solar';
 import { getFenceParts, isFenceAlongX } from '../utils/fence';
 import { FURNISHINGS, getFurnishings } from '../utils/furnishings';
 import { getBedPlants, getCarportParts, type PlantKind } from '../utils/garden';
@@ -89,6 +90,10 @@ const Carport: React.FC<{ carport: GardenArea; scale: number }> = ({ carport, sc
       {[front + (north ? 0 : -post), parking.y + parking.depth / 2].map((y) => (
         <rect key={y} x={m(openX)} y={m(y)} width={m(post)} height={m(post)} fill="#2F343B" />
       ))}
+      {carport.solar &&
+        getCarportPanels(carport).panels.map((p) => (
+          <rect key={`${p.x} ${p.y}`} x={m(p.x)} y={m(p.y)} width={m(p.width)} height={m(p.depth)} fill="none" stroke="#4F6A94" strokeOpacity={0.4} strokeWidth={0.7} strokeDasharray="4 3" />
+        ))}
       <rect x={m(carport.x - 0.25)} y={m(carport.y - 0.25)} width={m(carport.width + 0.5)} height={m(carport.depth + 0.5)} fill="none" stroke="#6C7480" strokeWidth={0.9} strokeDasharray="7 4" />
     </>
   );

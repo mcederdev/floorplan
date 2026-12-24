@@ -581,6 +581,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
     })),
     skylights: project.skylights?.map((s) => ({ ...s, x: flipX(s.x, s.width) })),
     dormers: project.dormers?.map((d) => ({ ...d, x: flipX(d.x, d.width) })),
+    solarPanels: project.solarPanels?.map((s) => ({ ...s, x: flipX(s.x, s.width) })),
     mediaWalls: project.mediaWalls?.map((m) => ({
       ...m,
       x: flipX(m.x, 0),
@@ -650,6 +651,7 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       facing: w.facing === 'north' ? ('south' as const) : ('north' as const),
     })),
     skylights: project.skylights?.map((s) => ({ ...s, y: flipY(s.y, s.depth) })),
+    solarPanels: project.solarPanels?.map((s) => ({ ...s, y: flipY(s.y, s.depth) })),
     dormers: project.dormers?.map((d) => ({
       ...d,
       y: flipY(d.y, 0),

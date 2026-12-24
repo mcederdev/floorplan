@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 50, gives `ritstudio_projects_v50` / `ritstudio_active_id_v50`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 51, gives `ritstudio_projects_v51` / `ritstudio_active_id_v51`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -59,7 +59,7 @@
 - A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v50)
+## Current State of Villa Björkhagen (v51)
 - **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
 - Outbuilding `tr-carport` (`x:-8.2..-2.2, y:11.4..22.5`, 66.6 m2, 4.6 m from the plot edge) with a drive to the road: workshop (`storage: 5.5`, `storageLabel`) with a window, a rooflight and a 2.2 m double door, a storeroom beside it (`storeroom: 1.95`), a closed garage for one car (`garage: 3.3`) with a sectional door and a door to the workshop, and open parking for the second car. Its furniture is in the garden's list. It needs a building permit. `carport.ts` (`getCarportLayout`) gives the rooms, walls and openings to the plan, the 3D view and the walk; `carport3d.ts` builds it, `workshop3d.ts` the tools. Its roof is marked `userData.roof` and is hidden and lifted with the main roof.
 - Outdoor stairs from the fire pit up to the jacuzzi: `stairs` on `vb2-veranda`, placed by `getTerraceStairs` (relative to the terrace). `getJacuzzi` places the tub; `jacuzziEnd` keeps it at the right end when the house is mirrored.
@@ -70,6 +70,7 @@
 - Kitchen in L-form: tall units, sink and dishwasher along the south wall, with a low 2.6 m window (`op-5`, 1.0–1.4 m up) between the worktop and 2.74 m of wall cabinets, and a worktop with hob, oven and wine fridge towards the living room (`x:10.1..11.1, y:12.6..16.06`, bar stools on the living room side).
 - Skylights: five over kitchen/living room (through the void), two over `vb2-master`. Dining table for ten.
 - Office `vb2-room2` (requested by the user): two desks face to face with an acoustic screen (`desk-screen`) between them, centred on the window, and `library` shelves along the long wall all the way up to the ceiling (about 4.6 m) with a ladder on a rail (`getLadder`). The part above the walls is drawn in the roof group (`buildTallLibrary`), so it goes when the roof is hidden.
+- Solar panels (requested by the user): the whole roof of the outbuilding (`solar: true`, the rooflight takes one place), the south slope of the main roof around the skylights, and the two slopes of the west wing. Over a year, shade from the house and the trees included, the south slope gets about 10 h of direct sun a day, the wing 7.5, the outbuilding 5–9 and the north slope under 7 at a low angle, so the north slope has none. `solar.ts` gives the panels to the plan, the facades, the areas and 3D (`solar3d.ts`).
 - Dormer `tk-allrum` over `vb2-loft` above the sliding door, towards the entrance, after a photo from the user. It replaced two skylights, and the roof pitch went from 22 to 32 degrees to make room for it.
 - Balconies: `vb2-balcony-s` (`0..19.0, 14.4..16.2`, roof of the ground floor, along the whole entrance side with sliding doors from `vb2-master` and `vb2-loft`) and `vb2-veranda` (jacuzzi).
 - Removed per user request (do NOT re-add): hallway built-in wardrobe/bench, under-stair storage, old living room wood stove, freestanding TV wall in the living room.

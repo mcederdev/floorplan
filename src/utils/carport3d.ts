@@ -3,6 +3,8 @@ import type { GardenArea } from '../types/architecture';
 import { getCarportLayout, getCarportSigns, type CarportWall } from './carport';
 import { markDoor, moveDoor } from './doors3d';
 import { getStorageDepth } from './garden';
+import { getCarportPanels, PANEL_LONG } from './solar';
+import { addPanel } from './solar3d';
 import { mergePieces, noise, Piece, type Vec3 } from './piece3d';
 
 export interface CarportMaterials {
@@ -33,7 +35,7 @@ export function addPaving(p: Piece, w: number, d: number): void {
 const GLASS = '#A9C4D2';
 const PLYWOOD = '#D8C09A';
 
-/** Carport with a workshop, a storeroom and a garage, in the same panel as the house and with a green roof */
+/** Carport with a workshop, a storeroom and a garage, in the same panel as the house, with a green roof or solar panels */
 export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterials): THREE.Group {
   const group = new THREE.Group();
   // Everything that goes when the roofs are hidden
@@ -85,11 +87,14 @@ export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterial
     }
     if (room === rooms.garage) p.box('#8E9396', [r.w, 0.012, r.d], [r.x, 0.056, r.z], 'gloss');
   }
+  const solar = area.solar ? getCarportPanels(area) : undefined;
   if (rooms.workshop) {
-    const { x, z } = local(rooms.workshop);
-    solid(trim, [1.4, 0.2, 1.4], x, WALL_H + ROOF_H + 0.08, z, cover);
-    top.box('#6F93A8', [1.24, 0.02, 1.24], [x, WALL_H + ROOF_H + 0.19, z], 'gloss');
-    top.box('#F4F9FC', [1.2, 0.02, 1.2], [x, WALL_H - 0.005, z], 'glow');
+    // Between the solar panels, if there are any
+    const { x, z, w: rw, d: rd } = local(solar?.rooflight ?? rooms.workshop);
+    const [lw, ld] = solar?.rooflight ? [rw, rd] : [1.4, 1.4];
+    solid(trim, [lw, 0.2, ld], x, WALL_H + ROOF_H + 0.08, z, cover);
+    top.box('#6F93A8', [lw - 0.16, 0.02, ld - 0.16], [x, WALL_H + ROOF_H + 0.19, z], 'gloss');
+    top.box('#F4F9FC', [lw - 0.2, 0.02, ld - 0.2], [x, WALL_H - 0.005, z], 'glow');
   }
 
   // Charger on the wall in front of the open parking, and one inside the garage
@@ -141,13 +146,31 @@ export function buildCarport(area: GardenArea, { facade, trim }: CarportMaterial
       top.tube('#FFE9C4', 0.06, 0.06, 0.012, [bay.x + x * bay.w, WALL_H, parkingZ + z * parking], 'glow');
     }
   }
-  // Sedum, seen from the bedrooms upstairs
-  const sedum = WALL_H + ROOF_H - 0.06;
-  top.box('#69743F', [roofW - 0.12, 0.08, roofD - 0.12], [0, sedum - 0.03, 0]);
-  for (let i = 0; i < roofW * roofD * 9; i++) {
-    const tone = ['#7D8A48', '#93994F', '#6C7C42', '#A8804F', '#B06A5B', '#879553'][Math.floor(noise(i, 4) * 6)];
-    const size = 0.1 + noise(i, 3) * 0.13;
-    top.speck(tone, size, [(noise(i, 1) - 0.5) * (roofW - 0.4), sedum + 0.01, (noise(i, 2) - 0.5) * (roofD - 0.4)], [1, 0.32, 1]);
+  const surface = WALL_H + ROOF_H - 0.06;
+  if (solar) {
+    top.box('#33373C', [roofW - 0.12, 0.08, roofD - 0.12], [0, surface - 0.03, 0]);
+    // Slightly raised towards the south, so that rain washes them
+    const tilt = (5 * Math.PI) / 180;
+    const raised = 0.1 + (PANEL_LONG / 2) * Math.sin(tilt);
+    const panels = solar.panels.map((panel) => {
+      const { x, z } = local(panel);
+      const piece = new Piece();
+      addPanel(piece, panel.width, panel.depth);
+      for (const s of [-1, 1]) {
+        const high = raised - 0.03 - s * (PANEL_LONG / 2 - 0.12) * Math.sin(tilt);
+        top.box('#5D6268', [panel.width, high, 0.05], [x, surface + 0.01 + high / 2, z + s * (panel.depth / 2 - 0.12)], 'metal');
+      }
+      return { piece, place: new THREE.Matrix4().makeRotationX(tilt).setPosition(x, surface + raised, z) };
+    });
+    cover.add(mergePieces(panels));
+  } else {
+    // Sedum, seen from the bedrooms upstairs
+    top.box('#69743F', [roofW - 0.12, 0.08, roofD - 0.12], [0, surface - 0.03, 0]);
+    for (let i = 0; i < roofW * roofD * 9; i++) {
+      const tone = ['#7D8A48', '#93994F', '#6C7C42', '#A8804F', '#B06A5B', '#879553'][Math.floor(noise(i, 4) * 6)];
+      const size = 0.1 + noise(i, 3) * 0.13;
+      top.speck(tone, size, [(noise(i, 1) - 0.5) * (roofW - 0.4), surface + 0.01, (noise(i, 2) - 0.5) * (roofD - 0.4)], [1, 0.32, 1]);
+    }
   }
   group.add(mergePieces([{ piece: p, place: new THREE.Matrix4() }]));
   cover.add(mergePieces([{ piece: top, place: new THREE.Matrix4() }]));

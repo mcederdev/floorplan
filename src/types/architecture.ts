@@ -272,6 +272,17 @@ export interface Skylight {
   depth: number;
 }
 
+/** Rectangle on one roof slope, seen from above, that is filled with solar panels */
+export interface SolarGroup {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  /** Panels stand with their short side along the eaves */
+  portrait?: boolean;
+}
+
 /** Dormer with a gable of its own (`takkupa`), on the north or south slope of a gable roof */
 export interface Dormer {
   id: string;
@@ -338,6 +349,8 @@ export interface GardenArea {
   storeroom?: number;
   /** Carport: width of a closed garage in place of the parking along the closed long side */
   garage?: number;
+  /** Carport: solar panels over the whole roof instead of sedum */
+  solar?: boolean;
 }
 
 /** Child-safe glass fence: a straight line, so either `width` or `depth` is 0 */
@@ -394,6 +407,7 @@ export interface HouseProject {
   glassWalls?: GlassWall[];
   skylights?: Skylight[];
   dormers?: Dormer[];
+  solarPanels?: SolarGroup[];
   shading?: SunShading;
   updatedAt: string;
 }

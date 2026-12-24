@@ -61,6 +61,7 @@ import {
   getStairwellWalls,
   snap,
 } from '../utils/geometry';
+import { getRoofPanels } from '../utils/solar';
 import { getFurnishings } from '../utils/furnishings';
 import { GardenPlan } from './GardenPlan';
 import { StairPlan } from './StairPlan';
@@ -2183,6 +2184,24 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                   </g>
                 );
               })}
+
+            {/* Solar panels on the roof above */}
+            {(activeFloor === 2 || !hasSecondFloor(project)) &&
+              getRoofPanels(project).map(({ corners: [a, , c] }, i) => (
+                <rect
+                  key={`sol-${i}`}
+                  x={a[0] * SCALE}
+                  y={a[1] * SCALE}
+                  width={(c[0] - a[0]) * SCALE}
+                  height={(c[1] - a[1]) * SCALE}
+                  fill="none"
+                  stroke="#4F6A94"
+                  strokeOpacity={0.55}
+                  strokeWidth={0.8}
+                  strokeDasharray="4 3"
+                  pointerEvents="none"
+                />
+              ))}
 
             {/* Dormers: side walls, valleys and ridge of the roof above */}
             {(activeFloor === 2 || !hasSecondFloor(project)) &&
