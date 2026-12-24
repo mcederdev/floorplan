@@ -760,9 +760,10 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
     }
     case 'blind': {
       const c = color ?? '#DDD8CC';
-      p.tube(WHITE, 0.03, 0.03, w, [0, 2.34, 0], 'matte', [0, 0, Math.PI / 2]);
-      p.box(c, [w - 0.04, 0.4, 0.008], [0, 2.14, 0.02]);
-      p.box(OAK, [w - 0.04, 0.025, 0.018], [0, 1.94, 0.02]);
+      // Rolled up above the window, so that the glass is free
+      p.tube(c, 0.045, 0.045, w - 0.04, [0, 2.35, 0], 'matte', [0, 0, Math.PI / 2]);
+      for (const s of [-1, 1]) p.box(WHITE, [0.02, 0.1, 0.1], [s * (w / 2 - 0.01), 2.35, 0]);
+      p.box(OAK, [w - 0.04, 0.025, 0.018], [0, 2.28, 0.035]);
       break;
     }
 

@@ -92,7 +92,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       openings: [
         { id: 'op-10', side: 'west', type: 'window', offset: 0.7, width: 1.0 },
         { id: 'op-10c', side: 'west', type: 'window', offset: 2.5, width: 1.2, sill: 1.05 },
-        { id: 'op-10b', side: 'south', type: 'window', offset: 1.2, width: 1.0 },
+        { id: 'op-10b', side: 'south', type: 'window', offset: 0.8, width: 0.9 },
       ],
     },
     {
@@ -122,7 +122,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 5.6,
       floorFinish: 'oak',
       openings: [
-        { id: 'op-13', side: 'east', type: 'window', offset: 1.0, width: 1.8 },
+        // Ovanför soffan inne och utekökets grill ute
+        { id: 'op-13', side: 'east', type: 'window', offset: 0.5, width: 2.6, sill: 1.6, head: 2.1 },
         // Glasdörr från poolen, raka vägen till badrummet
         { id: 'op-15', side: 'north', type: 'sliding-door', offset: 0.35, width: 1.4 },
       ],
@@ -154,8 +155,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       depth: 3.2,
       floorFinish: 'oak',
       openings: [
-        { id: 'op-18', side: 'east', type: 'door', offset: 1.6, width: 0.9 },
-        { id: 'op-19', side: 'west', type: 'window', offset: 0.5, width: 1.3 },
+        { id: 'op-18', side: 'east', type: 'door', offset: 1.55, width: 0.9 },
+        { id: 'op-19', side: 'west', type: 'window', offset: 0.35, width: 1.2 },
         { id: 'op-19b', side: 'north', type: 'window', offset: 1.2, width: 1.6 },
       ],
     },
@@ -174,7 +175,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'oak',
       openings: [
         { id: 'op2-2', side: 'west', type: 'window', offset: 2.15, width: 1.2 },
-        { id: 'op2-3', side: 'south', type: 'window', offset: 0.65, width: 1.1 },
+        { id: 'op2-3', side: 'south', type: 'window', offset: 0.8, width: 0.9 },
       ],
     },
     {
@@ -189,7 +190,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'oak',
       openings: [
         // Skjutdörr ut på balkongen
-        { id: 'op2-1', side: 'south', type: 'sliding-door', offset: 2.1, width: 1.8 },
+        { id: 'op2-1', side: 'south', type: 'sliding-door', offset: 1.85, width: 1.8 },
         { id: 'op2-4b', side: 'east', type: 'door', offset: 1.9, width: 0.9 },
         { id: 'op2-4', side: 'west', type: 'door', offset: 0.9, width: 0.9 },
       ],
@@ -206,7 +207,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'pine',
       glassWallSides: ['east'],
       openings: [
-        { id: 'op2-9', side: 'north', type: 'window', offset: 0.25, width: 1.7 },
+        { id: 'op2-9', side: 'north', type: 'window', offset: 0.25, width: 1.3 },
         { id: 'op2-7', side: 'east', type: 'door', offset: 1.15, width: 0.8 },
       ],
     },
