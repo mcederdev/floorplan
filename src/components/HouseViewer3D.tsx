@@ -8,7 +8,7 @@ import React, {
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Play, Sun, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Footprints, Sun, X } from 'lucide-react';
 import {
   FACADE_META,
   ROOF_TYPE_LABELS,
@@ -90,6 +90,20 @@ import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
 import { buildTerraceStairs } from '../utils/terraceStairs3d';
 import { buildAwning, buildGlassShade, createScreenMaterial } from '../utils/shading3d';
 import { buildStairs } from '../utils/stairs3d';
+import { getDoorId, markDoor, moveDoor } from '../utils/doors3d';
+import {
+  buildWalkMap,
+  getSlidingHalf,
+  getStandpoint,
+  GLASS_DOOR,
+  isInDoorway,
+  type Block,
+  type WalkDoor,
+  type WalkMap,
+  type WalkPlace,
+} from '../utils/walk';
+import { WalkControls } from '../utils/walkControls';
+import { WalkOverlay } from './WalkOverlay';
 import { applyMetricUv, buildGableRoof, buildSkylight } from '../utils/roof3d';
 
 /** Which way the views stand aside: towards the pool, and towards the front door. 1 is east. */
@@ -333,7 +347,6 @@ function getStudyLight(elevation: number): (typeof SUN_CONFIG)[SunPreset] {
   };
 }
 
-const TOUR_SECONDS = 6;
 const GROUND_RADIUS = 115;
 
 // Module-level scratch vectors to avoid GC in animation/render transitions
@@ -375,18 +388,23 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
     const [sunPreset, setSunPreset] = useState<SunPreset>('noon');
     /** Sun study: a day and a time on the clock, instead of one of the presets */
     const [study, setStudy] = useState<{ season: Season; clock: number } | null>(null);
-    const [tourStep, setTourStep] = useState<number | null>(null);
-    const tourRef = useRef(false);
-    tourRef.current = tourStep !== null;
+    /** Walking around at eye level, instead of looking at the model from outside */
+    const [walking, setWalking] = useState(false);
+    const [walkMap, setWalkMap] = useState<WalkMap | null>(null);
+    const [walkPlace, setWalkPlace] = useState<WalkPlace | undefined>();
+    const [walkDoor, setWalkDoor] = useState<{ door: WalkDoor; open: boolean } | undefined>();
+    const [walkHint, setWalkHint] = useState(true);
+    const walkRef = useRef<WalkControls | null>(null);
+    /** Standard furniture of rooms without furniture of their own, as solid boxes */
+    const roomBlocksRef = useRef<Block[]>([]);
     // Sun shading is rolled up until it is asked for
     const [shadesDown, setShadesDown] = useState(false);
     const shadesDownRef = useRef(false);
     const shadesRef = useRef<THREE.Object3D[]>([]);
     /** Pocket doors between the rooms: 0 closed, 1 inside the walls */
     const [innerDoorsOpen, setInnerDoorsOpen] = useState(false);
-    const innerDoorsTargetRef = useRef(0);
-    const innerDoorsCurrentRef = useRef(0);
-    const innerDoorsRef = useRef<THREE.Object3D[]>([]);
+    /** Every door that can be opened, with its leaves. 0 is closed, 1 is open. */
+    const doorsRef = useRef(new Map<string, { target: number; current: number; leaves: THREE.Object3D[] }>());
     const [glassPct, setGlassPct] = useState(0); // 0 = closed glass wall, 100 = fully open
     const [cutawayPct, setCutawayPct] = useState(0); // 0 = closed roof, 100 = roof lifted
     const [storyFilter, setStoryFilter] = useState<'all' | 1 | 2>('all');
@@ -587,23 +605,22 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             if (!settled) renderDirty = true;
           }
 
-          // Inner doors sliding in and out of the walls
-          const diffDoors = innerDoorsTargetRef.current - innerDoorsCurrentRef.current;
-          if (diffDoors !== 0) {
-            const settled = isSoftwareGl || Math.abs(diffDoors) < 0.003;
-            innerDoorsCurrentRef.current = settled
-              ? innerDoorsTargetRef.current
-              : innerDoorsCurrentRef.current + Math.max(-0.03, Math.min(0.03, diffDoors * 0.16));
-            for (const o of innerDoorsRef.current) o.position.x = o.userData.pocketSlide * innerDoorsCurrentRef.current;
+          // Doors on their way open or shut
+          for (const door of doorsRef.current.values()) {
+            const diff = door.target - door.current;
+            if (diff === 0) continue;
+            const settled = isSoftwareGl || Math.abs(diff) < 0.003;
+            door.current = settled ? door.target : door.current + Math.max(-0.03, Math.min(0.03, diff * 0.16));
+            for (const leaf of door.leaves) moveDoor(leaf, door.current);
             if (!settled) renderDirty = true;
           }
 
           // Smooth camera preset transition
-          if (cameraTransitionRef.current.active) {
+          if (cameraTransitionRef.current.active && !walkRef.current) {
             const distP = camera.position.distanceTo(_camTargetPos);
             const distT = controls.target.distanceTo(_camTargetLook);
             if (distP > 0.12 || distT > 0.08) {
-              const alpha = isSoftwareGl ? 1 : tourRef.current ? 0.045 : 0.12;
+              const alpha = isSoftwareGl ? 1 : 0.12;
               camera.position.lerp(_camTargetPos, alpha);
               controls.target.lerp(_camTargetLook, alpha);
               renderDirty = true;
@@ -614,7 +631,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             }
           }
 
-          controls.update();
+          if (walkRef.current) {
+            if (walkRef.current.update(performance.now())) renderDirty = true;
+            camera.getWorldDirection(controls.target).add(camera.position);
+          } else {
+            controls.update();
+          }
           if (scene.fog instanceof THREE.Fog) {
             // Haze belongs to the horizon; on a phone the camera stands far off and the house must stay clear
             const distance = camera.position.distanceTo(controls.target);
@@ -637,8 +659,6 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       controls.addEventListener('start', () => {
         cameraTransitionRef.current.active = false;
-        // Whoever takes hold of the model wants to look around on their own
-        if (tourRef.current) setTourStep(null);
       });
       controls.addEventListener('change', () => requestRender());
 
@@ -704,6 +724,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       disposeGroup(houseGroup);
       disposeGroup(treesGroup);
       windowGlowMatsRef.current = [];
+      roomBlocksRef.current = [];
 
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
       const facadeTex = createFacadeTexture(project.facadeMaterial, maxAniso);
@@ -929,6 +950,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             target.add(ceiling);
           }
 
+          const before = target.children.length;
           // Interior furniture & fixtures positioned clear of doors & windows
           // A TV wall brings its own sofa, placed further down
           if (room.furniture) {
@@ -1307,6 +1329,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             }
           }
 
+          for (const piece of target.children.slice(before)) {
+            const { min, max } = new THREE.Box3().setFromObject(piece);
+            roomBlocksRef.current.push({ x0: min.x, x1: max.x, y0: min.z, y1: max.z, z0: min.y, z1: max.y });
+          }
+
           // Walls for all 4 sides
           const sides: ('north' | 'south' | 'east' | 'west')[] = [
             'north',
@@ -1489,13 +1516,18 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
                 // Frameless hinged tempered glass sauna door leaf
                 const doorLen = Math.max(0.5, d1 - d0 - 0.06);
-                const doorLeaf = new THREE.Mesh(
-                  isHorizGlass
-                    ? new THREE.BoxGeometry(doorLen, doorH - 0.04, 0.024)
-                    : new THREE.BoxGeometry(0.024, doorH - 0.04, doorLen),
-                  saunaGlassMat
-                );
-                placeAt(doorLeaf, (d0 + d1) / 2, doorH / 2);
+                const hinged = new THREE.Group();
+                hinged.position.set(isHorizGlass ? startC + d0 + 0.03 : wallC, baseY, isHorizGlass ? wallC : startC + d0 + 0.03);
+                // Local x runs from the hinges to the handle
+                const turned = new THREE.Group();
+                if (!isHorizGlass) turned.rotation.y = -Math.PI / 2;
+                hinged.add(turned);
+                target.add(hinged);
+                const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(doorLen, doorH - 0.04, 0.024), saunaGlassMat);
+                doorLeaf.position.set(doorLen / 2, doorH / 2, 0);
+                turned.add(doorLeaf);
+                // Always opens out of the room
+                markDoor(hinged, { id: dp.id, swing: side === 'south' || side === 'west' ? -1.5 : 1.5 });
 
                 // Two crisp black hinges
                 for (const hy of [0.38, 1.72]) {
@@ -1512,12 +1544,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                     new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12),
                     woodFurnMat
                   );
-                  pull.position.set(
-                    isHorizGlass ? startC + d1 - 0.12 : wallC + sign * 0.055,
-                    baseY + 1.04,
-                    isHorizGlass ? wallC + sign * 0.055 : startC + d1 - 0.12
-                  );
-                  target.add(pull);
+                  pull.position.set(doorLen - 0.09, 1.04, sign * 0.055);
+                  turned.add(pull);
                 }
 
                 cur = d1;
@@ -1542,7 +1570,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             const mat = isExt ? extWallMat : intWallMat;
             const wallLen = side === 'north' || side === 'south' ? room.width : room.depth;
 
-            // Detect any 'arch' and 'pocket-door' openings along this exact wall line across BOTH adjacent rooms so wall splits cleanly!
+            // Detect arches and doors along this exact wall line across BOTH adjacent rooms so wall splits cleanly!
             const isHorizWall = side === 'north' || side === 'south';
             const wallCoord =
               side === 'west'
@@ -1561,7 +1589,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             let hasWideOpening = false;
             for (const rr of rooms) {
               for (const ao of rr.openings) {
-                if (ao.type !== 'arch' && ao.type !== 'pocket-door') continue;
+                if (ao.type === 'window' || ao.type === 'sliding-door') continue;
                 const aSeg = getOpeningWorldSegment(rr, ao);
                 if (aSeg.horizontal !== isHorizWall) continue;
                 const aCoord = isHorizWall ? aSeg.y1 : aSeg.x1;
@@ -1583,7 +1611,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 cuts.push({ from: a0, to: a1, y0: 0, y1: GLASS_WALL_H });
               }
             }
-            // A wall with only pocket doors is still a whole wall with holes in it
+            // A wall with only doors is still a whole wall with holes in it
             const open = hasWideOpening;
             const doorCuts = [...cuts].sort((a, b) => a.from - b.from);
             if (isExt) {
@@ -1828,8 +1856,8 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                 pull.rotation.x = Math.PI / 2;
                 pull.position.set(-slide * (ow / 2 - 0.1), 1.02, 0);
                 leaf.add(pull);
-                leaf.userData.pocketSlide = slide * ow;
                 door.add(leaf);
+                markDoor(leaf, { id: op.id, slide: slide * ow });
                 target.add(door);
                 continue;
               }
@@ -1858,7 +1886,66 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                   bar(0.07, oh + 0.07, (s * ow) / 2, 0);
                   bar(ow + 0.07, 0.07, 0, (s * oh) / 2);
                 }
-                frameGroup.add(new THREE.Mesh(new THREE.BoxGeometry(ow, oh, 0.05), windowGlassMat));
+                const half = isSliding ? getSlidingHalf(project, room, op) : undefined;
+                if (!half) {
+                  frameGroup.add(new THREE.Mesh(new THREE.BoxGeometry(ow, oh, 0.05), windowGlassMat));
+                } else {
+                  // One pane slides past the other. Local x runs the other way along walls that go north to south.
+                  const sash = (width: number, x: number, z: number) => {
+                    const group = new THREE.Group();
+                    group.position.set(x, 0, z);
+                    group.add(new THREE.Mesh(new THREE.BoxGeometry(width, oh - 0.06, 0.03), windowGlassMat));
+                    for (const s of [-1, 1]) {
+                      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.05, oh - 0.06, 0.045), trimMat);
+                      stile.position.x = s * (width / 2 - 0.025);
+                      const rail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.05, 0.045), trimMat);
+                      rail.position.y = s * (oh / 2 - 0.055);
+                      group.add(stile, rail);
+                    }
+                    frameGroup.add(group);
+                    return group;
+                  };
+                  const outward = side === 'south' || side === 'east' ? 1 : -1;
+                  const end = (half === 'start' ? -1 : 1) * (seg.horizontal ? 1 : -1);
+                  if (half === 'all') {
+                    markDoor(sash(ow, 0, outward * (thick / 2 + 0.07)), { id: op.id, slide: ow * 0.95 });
+                  } else {
+                    const width = ow / 2 + 0.03;
+                    sash(width, (-end * (ow - width)) / 2, outward * 0.03);
+                    markDoor(sash(width, (end * (ow - width)) / 2, outward * -0.03), { id: op.id, slide: -end * (ow - width) });
+                  }
+                }
+              } else if (isDoor) {
+                // Casing around a real opening, and a leaf on hinges
+                for (const s of [-1, 1]) {
+                  const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.07, oh + 0.05, thick + 0.08), casingMat);
+                  jamb.position.set((s * ow) / 2, 0.025, 0);
+                  frameGroup.add(jamb);
+                }
+                const top = new THREE.Mesh(new THREE.BoxGeometry(ow + 0.07, 0.07, thick + 0.08), casingMat);
+                top.position.y = oh / 2 + 0.015;
+                frameGroup.add(top);
+
+                const outward = side === 'south' || side === 'east' ? 1 : -1;
+                // Outer doors open outwards, inner doors into the room they belong to
+                const opens = isExt ? outward : -outward;
+                const leafW = ow - 0.08;
+                const leaf = new THREE.Group();
+                leaf.position.set(-leafW / 2, 0, opens * (thick / 2 - 0.03));
+                frameGroup.add(leaf);
+                const add = (size: [number, number, number], x: number, y: number, z: number, mat: THREE.Material) => {
+                  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+                  mesh.position.set(x, y, z);
+                  mesh.castShadow = isExt;
+                  leaf.add(mesh);
+                };
+                add([leafW, oh - 0.04, 0.05], leafW / 2, 0, 0, isFrontDoor ? frontDoorWoodMat : isExt ? doorMat : innerDoorLeafMat);
+                if (isFrontDoor) add([0.22, oh - 0.34, 0.06], leafW * 0.26, 0.02, 0, glassMat);
+                for (const s of [-1, 1]) {
+                  add([0.14, 0.03, 0.03], leafW - 0.12, -0.05, s * 0.065, handleMat);
+                  add([0.03, 0.03, 0.05], leafW - 0.07, -0.05, s * 0.045, handleMat);
+                }
+                markDoor(leaf, { id: op.id, swing: -opens * 1.5 });
               } else {
                 // Outer door/window casing slightly proud of wall thickness so zero Z-fighting
                 const frameOuter = new THREE.Mesh(
@@ -1869,51 +1956,18 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
                 const pane = new THREE.Mesh(
                   new THREE.BoxGeometry(ow - 0.04, oh - 0.06, thick + 0.11),
-                  isFrontDoor
-                    ? frontDoorWoodMat
-                    : isDoor
-                    ? isExt
-                      ? doorMat
-                      : innerDoorLeafMat
-                    : glassMat
+                  glassMat
                 );
                 frameGroup.add(pane);
               }
 
-              // Glass sidelight strip beside main entrance door
-              if (isFrontDoor) {
-                const sidelight = new THREE.Mesh(
-                  new THREE.BoxGeometry(0.24, oh - 0.24, thick + 0.13),
-                  glassMat
-                );
-                sidelight.position.set(-ow * 0.28, 0.02, 0);
-                frameGroup.add(sidelight);
-              }
-
               // Vertical mullion for wide windows / sliding doors
-              if (!isDoor && ow >= 1.5) {
+              if (!isDoor && !(isSliding && seeThrough) && ow >= 1.5) {
                 const mullion = new THREE.Mesh(
                   new THREE.BoxGeometry(0.06, oh - 0.02, thick + (seeThrough ? 0.08 : 0.13)),
                   trimMat
                 );
                 frameGroup.add(mullion);
-              }
-
-              // Metallic door handle visible on BOTH sides of every interior & exterior door
-              if (isDoor) {
-                const faces = isExt ? [side === 'north' || side === 'west' ? -0.5 : 0.5] : [-0.5, 0.5];
-                for (const faceSign of faces) {
-                  const handle = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.14, 0.035, 0.06),
-                    handleMat
-                  );
-                  handle.position.set(
-                    isFrontDoor ? ow * 0.26 : ow * 0.3,
-                    -0.08,
-                    (thick + 0.15) * faceSign
-                  );
-                  frameGroup.add(handle);
-                }
               }
 
               target.add(frameGroup);
@@ -2702,6 +2756,11 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
           // Flanking exterior wall sconces beside front door
           for (const fxOff of [-frontDoor.width / 2 - 0.32, frontDoor.width / 2 + 0.32]) {
+            const onGlass = porch.room.openings.some((o) => {
+              const from = porch.room.x + o.offset;
+              return o.type === 'window' && o.side === frontDoor.side && wx + fxOff > from - 0.1 && wx + fxOff < from + o.width + 0.1;
+            });
+            if (onGlass) continue;
             const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.1), trimMat);
             sconce.position.set(wx + fxOff, plinthH + 1.68, wallZ + dir * 0.18);
             houseGroup.add(sconce);
@@ -3157,12 +3216,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       houseGroup.add(roofGroup);
       roofGroupRef.current = roofGroup;
 
-      innerDoorsRef.current = [];
+      const doors = new Map<string, { target: number; current: number; leaves: THREE.Object3D[] }>();
       houseGroup.traverse((o) => {
-        if (o.userData.pocketSlide === undefined) return;
-        o.position.x = o.userData.pocketSlide * innerDoorsCurrentRef.current;
-        innerDoorsRef.current.push(o);
+        const id = getDoorId(o);
+        if (!id) return;
+        const door = doors.get(id) ?? { ...(doorsRef.current.get(id) ?? { target: 0, current: 0 }), leaves: [] };
+        door.leaves.push(o);
+        doors.set(id, door);
+        moveDoor(o, door.current);
       });
+      doorsRef.current = doors;
 
       shadesRef.current = [];
       houseGroup.traverse((o) => {
@@ -3250,10 +3313,16 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       requestRenderRef.current();
     }, [shadesDown]);
 
-    useEffect(() => {
-      innerDoorsTargetRef.current = innerDoorsOpen ? 1 : 0;
+    /** The doors as the switch says, with all others shut */
+    function resetDoors() {
+      const pocket = new Set(
+        project.rooms.flatMap((r) => r.openings.filter((o) => o.type === 'pocket-door').map((o) => o.id))
+      );
+      for (const [id, door] of doorsRef.current) door.target = innerDoorsOpen && pocket.has(id) ? 1 : 0;
       requestRenderRef.current();
-    }, [innerDoorsOpen]);
+    }
+
+    useEffect(resetDoors, [innerDoorsOpen]);
 
     useEffect(() => {
       glassTargetRef.current = glassPct / 100;
@@ -3427,59 +3496,81 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           ...(terrace ? [{ label: 'Altanen', share: getSunShare(project, terrace, sunNow) }] : []),
         ];
 
-    /** Stops of the guided tour: what to show and what to say about it */
-    const tour: { text: string; run: () => void }[] = [
-      { text: `${project.name} från söder`, run: () => goToCamera('overview') },
-      ...(carport ? [{ text: 'Infarten och carporten', run: () => goToCamera('carport') }] : []),
-      ...(workshop ? [{ text: 'Verkstaden', run: () => goToCamera('workshop') }] : []),
-      { text: 'Entrén', run: () => goToCamera('entrance') },
-      ...(livingRoom ? [{ text: 'Vardagsrummet', run: () => goToCamera('living') }] : []),
-      ...(mediaWall ? [{ text: mediaWall.surround ? 'Tv-väggen med surroundljud' : 'Tv-väggen med soundbar', run: () => goToCamera('media') }] : []),
-      ...(upperVoid ? [{ text: 'Utsikt från galleriet på plan 2', run: () => goToCamera('gallery') }] : []),
-      ...(glassWall
-        ? [
-            {
-              text: 'Glasväggen öppnas mot altanen',
-              run: () => {
-                goToCamera('glass');
-                setGlassPct(100);
-              },
-            },
-          ]
-        : [{ text: 'Baksidan', run: () => goToCamera('garden') }]),
-      ...(pool ? [{ text: 'Poolen och soldäcket', run: () => goToCamera('pool') }] : []),
-      ...(project.garden ? [{ text: 'Hela trädgården', run: () => goToCamera('plot') }] : []),
-      {
-        text: 'Kväll',
-        run: () => {
-          goToCamera(pool ? 'pool' : 'garden');
-          setSunPreset('dusk');
-        },
-      },
-    ];
+    const isDoorOpen = (id: string) =>
+      id === GLASS_DOOR ? glassCurrentRef.current > 0.85 : (doorsRef.current.get(id)?.current ?? 1) > 0.7;
 
-    function startTour() {
+    /** Opens or shuts a door for whoever walks around, unless they stand in the way */
+    function operateDoor(door: WalkDoor) {
+      const state = doorsRef.current.get(door.id);
+      const glass = door.id === GLASS_DOOR;
+      const open = glass ? glassTargetRef.current < 0.5 : state?.target !== 1;
+      if (!open && walkMap && walkRef.current && isInDoorway(walkMap, walkRef.current.position, door.id)) return;
+      if (glass) setGlassPct(open ? 100 : 0);
+      else if (state) state.target = open ? 1 : 0;
+      setWalkDoor((d) => (d?.door.id === door.id ? { door: d.door, open } : d));
+      setWalkHint(false);
+      requestRenderRef.current();
+    }
+    const operateDoorRef = useRef(operateDoor);
+    operateDoorRef.current = operateDoor;
+
+    function startWalk() {
       setStudy(null);
-      setSunPreset('noon');
       setStoryFilter('all');
       setShowRoof(true);
       setCutawayPct(0);
-      setGlassPct(0);
-      setTourStep(0);
+      setWalkHint(true);
+      setWalking(true);
     }
 
+    // The walk itself: the camera is lent to someone who stands in the house
     useEffect(() => {
-      if (tourStep === null) return;
-      const stop = tour[tourStep];
-      if (!stop) {
-        setTourStep(null);
-        return;
-      }
-      stop.run();
-      const timer = window.setTimeout(() => setTourStep(tourStep + 1), TOUR_SECONDS * 1000);
-      return () => window.clearTimeout(timer);
-      // The stops follow the project; only a new step moves the tour on
-    }, [tourStep]);
+      const camera = cameraRef.current;
+      const controls = controlsRef.current;
+      const renderer = rendererRef.current;
+      if (!walking || !camera || !controls || !renderer) return;
+      const before = { position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov, near: camera.near };
+      cameraTransitionRef.current.active = false;
+      controls.enabled = false;
+      // Walls are looked at from close by
+      camera.near = 0.05;
+      camera.updateProjectionMatrix();
+      const map = buildWalkMap(project);
+      map.blocks.push(...roomBlocksRef.current);
+      setWalkMap(map);
+      const walk = new WalkControls(map, camera, renderer.domElement, {
+        isOpen: isDoorOpen,
+        onDoor: (door) => operateDoorRef.current(door),
+        onSight: (place, door) => {
+          setWalkPlace(place);
+          setWalkDoor(
+            door && {
+              door,
+              open: door.id === GLASS_DOOR ? glassTargetRef.current > 0.5 : doorsRef.current.get(door.id)?.target === 1,
+            }
+          );
+        },
+        requestRender: () => requestRenderRef.current(),
+      });
+      walkRef.current = walk;
+      requestRenderRef.current();
+      const timer = window.setTimeout(() => setWalkHint(false), 12000);
+      return () => {
+        window.clearTimeout(timer);
+        walk.dispose();
+        walkRef.current = null;
+        setWalkMap(null);
+        setWalkPlace(undefined);
+        setWalkDoor(undefined);
+        controls.enabled = true;
+        camera.position.copy(before.position);
+        controls.target.copy(before.target);
+        camera.fov = before.fov;
+        camera.near = before.near;
+        camera.updateProjectionMatrix();
+        resetDoors();
+      };
+    }, [walking, project]);
 
     return (
       <div className="relative h-full w-full overflow-hidden bg-[#D6E4F2]">
@@ -3497,8 +3588,32 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           </div>
         )}
 
+        {walking && walkMap && (
+          <WalkOverlay
+            places={walkMap.places}
+            place={walkPlace}
+            door={
+              walkDoor && {
+                label: walkDoor.door.id === GLASS_DOOR ? 'glasväggen' : walkDoor.door.kind === 'gate' ? 'grinden' : 'dörren',
+                open: walkDoor.open,
+              }
+            }
+            showHint={walkHint}
+            onGoTo={(place) => {
+              const spot = getStandpoint(walkMap, place);
+              if (spot) walkRef.current?.goTo(spot);
+            }}
+            onDoor={() => walkDoor && operateDoor(walkDoor.door)}
+            onStick={(x, y) => {
+              if (walkRef.current) walkRef.current.stick = { x, y };
+              requestRenderRef.current();
+            }}
+            onLeave={() => setWalking(false)}
+          />
+        )}
+
         {/* Top-left house label + always-visible floor & roof visibility controls */}
-        <div className="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2">
+        <div className={`absolute top-4 left-4 z-20 flex-wrap items-center gap-2 ${walking ? 'hidden' : 'flex'}`}>
           <div className="pointer-events-none px-3 py-1.5 rounded-lg bg-[#17191D]/80 text-white text-xs">
             <span className="font-semibold">{project.name}</span>
             <span className="mx-1.5 opacity-55">·</span>
@@ -3622,7 +3737,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
         {/* Collapsible Unified Bottom Control Dock (solid/rgba surface — no backdrop-blur over WebGL) */}
         <div
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center"
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex-col items-center ${walking ? 'hidden' : 'flex'}`}
           style={{ maxWidth: 'min(920px, 94vw)' }}
         >
           {study && sunNow && (
@@ -3675,60 +3790,36 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
               <p className="text-[11px] text-[#7A818C]">Räknat för Stockholm med husets skugga, inte trädens.</p>
             </div>
           )}
-          {tourStep !== null && tour[tourStep] && (
-            <div className="mb-2 flex items-center gap-3 rounded-xl bg-[#17191D]/90 px-4 py-2.5 text-white shadow-lg">
-              <span className="text-[11px] font-mono-tabular opacity-70">
-                {tourStep + 1}/{tour.length}
-              </span>
-              <span className="text-sm font-medium" aria-live="polite">{tour[tourStep].text}</span>
-              <button
-                onClick={() => setTourStep(tourStep + 1)}
-                className="px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap bg-white/15 hover:bg-white/25 cursor-pointer"
-              >
-                Nästa
-              </button>
-              <button
-                onClick={() => setTourStep(null)}
-                title="Avsluta rundturen"
-                className="p-1 opacity-80 hover:opacity-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-          {tourStep === null && (
-            <button
-              onClick={() => setDockCollapsed((c) => !c)}
-              className="mb-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-t-md bg-[#17191D]/85 text-white text-[11px] font-medium hover:bg-[#17191D] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {dockCollapsed ? (
-                <>
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  Visa kontroller
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                  Dölj kontroller
-                </>
-              )}
-            </button>
-          )}
+          <button
+            onClick={() => setDockCollapsed((c) => !c)}
+            className="mb-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-t-md bg-[#17191D]/85 text-white text-[11px] font-medium hover:bg-[#17191D] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {dockCollapsed ? (
+              <>
+                <ChevronUp className="w-3.5 h-3.5" />
+                Visa kontroller
+              </>
+            ) : (
+              <>
+                <ChevronDown className="w-3.5 h-3.5" />
+                Dölj kontroller
+              </>
+            )}
+          </button>
 
-          {!dockCollapsed && tourStep === null && (
+          {!dockCollapsed && (
             <div className="w-full overflow-x-auto bg-[#FFFFFF]/96 border border-[#DADDE2] rounded-xl shadow-lg px-4 py-3">
               <div className="flex items-center gap-5 min-w-max">
                 <div className="flex items-center gap-1.5">
                   <button
-                    onClick={startTour}
+                    onClick={startWalk}
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md whitespace-nowrap bg-[#274C77] text-white hover:bg-[#1E3B5C] cursor-pointer transition-colors"
                   >
-                    <Play className="w-3 h-3" />
-                    Rundtur
+                    <Footprints className="w-3 h-3" />
+                    Gå runt i huset
                   </button>
                   <button
                     onClick={() => {
-                      setTourStep(null);
                       setStudy(study ? null : { season: 'summer', clock: 15 });
                       if (!study) goToCamera(project.garden ? 'plot' : 'overview');
                     }}
@@ -3853,7 +3944,6 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
                     <button
                       key={preset}
                       onClick={() => {
-                        setTourStep(null);
                         goToCamera(preset);
                       }}
                       className="px-2 py-1 text-[11px] font-medium text-[#17191D] bg-[#F4F5F7] hover:bg-[#E7E9ED] rounded-md whitespace-nowrap cursor-pointer transition-colors"
