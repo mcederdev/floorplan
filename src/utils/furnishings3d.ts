@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { getSeats, type PlacedFurnishing } from './furnishings';
-import { Piece, mergePieces, shade, type Vec3 } from './piece3d';
+import { Piece, mergePieces, shade, type Finish, type Vec3 } from './piece3d';
 import { addCar } from './carport3d';
 import { addTree } from './plants3d';
 import { addWorkshopPiece } from './workshop3d';
@@ -87,6 +87,67 @@ function addFronts(p: Piece, color: string, w: number, d: number, y0: number, y1
   }
 }
 
+/** Kitchen measurements, the same for every cabinet and appliance so that they line up */
+const PLINTH = 0.12;
+const BASE_TOP = 0.9;
+const TALL_TOP = 2.18;
+const WALL_BOTTOM = 1.46;
+const FRONT_THICK = 0.02;
+/** Gap between two fronts */
+const GAP = 0.004;
+
+/** Cabinet from the back to just behind its fronts, dark where the gaps between the fronts show */
+function addCarcass(p: Piece, color: string, w: number, d: number, y0: number, y1: number) {
+  const body = d - FRONT_THICK - 0.006;
+  p.box(color, [w, y1 - y0, body], [0, (y0 + y1) / 2, (body - d) / 2]);
+  p.box(shade(color, -0.6), [w - 0.006, y1 - y0 - 0.006, 0.006], [0, (y0 + y1) / 2, d / 2 - FRONT_THICK - 0.003]);
+}
+
+function addPlinth(p: Piece, w: number, d: number) {
+  p.box(DARK, [w, PLINTH, d - 0.06], [0, PLINTH / 2, -0.03]);
+}
+
+/** One door, drawer or appliance front, flush with all the others */
+function addFront(p: Piece, color: string, w: number, d: number, x: number, y0: number, y1: number, finish?: Finish) {
+  p.box(color, [w - GAP, y1 - y0 - GAP, FRONT_THICK], [x, (y0 + y1) / 2, (d - FRONT_THICK) / 2], finish);
+}
+
+function addHandle(p: Piece, d: number, at: [number, number], length: number, upright = false, color = BRASS) {
+  p.box(color, upright ? [0.012, length, 0.024] : [length, 0.012, 0.024], [at[0], at[1], d / 2 + 0.012], 'metal');
+}
+
+/** Doors in pairs with the handles where they meet, at the end next to the worktop */
+function addDoors(p: Piece, color: string, w: number, d: number, y0: number, y1: number, count: number, low = false) {
+  const cw = w / count;
+  for (let i = 0; i < count; i++) {
+    const x = -w / 2 + cw * (i + 0.5);
+    addFront(p, color, cw, d, x, y0, y1);
+    addHandle(p, d, [x + (i % 2 ? -1 : 1) * (cw / 2 - 0.04), low ? y0 + 0.13 : y1 - 0.13], 0.18, true);
+  }
+}
+
+function addDrawers(p: Piece, color: string, w: number, d: number, columns: number) {
+  const cw = w / columns;
+  const rh = (BASE_TOP - PLINTH) / 3;
+  for (let c = 0; c < columns; c++) {
+    for (let r = 0; r < 3; r++) {
+      const x = -w / 2 + cw * (c + 0.5);
+      const y1 = BASE_TOP - rh * r;
+      addFront(p, color, cw, d, x, y1 - rh, y1);
+      addHandle(p, d, [x, y1 - 0.05], Math.min(0.18, cw * 0.5));
+    }
+  }
+}
+
+/** Oven glass between two heights, flush with the cabinet fronts */
+function addOven(p: Piece, w: number, d: number, y0: number, y1: number) {
+  const h = y1 - y0;
+  addFront(p, '#17191C', w, d, 0, y0, y1, 'gloss');
+  p.box('#3A2A1C', [w * 0.64, h * 0.5, 0.004], [0, y0 + h * 0.4, d / 2 + 0.001], 'gloss');
+  addHandle(p, d, [0, y1 - 0.1], w * 0.74, false, STEEL);
+  p.box('#7FD0E0', [0.1, 0.02, 0.004], [0, y1 - 0.045, d / 2 + 0.001], 'glow');
+}
+
 function addTap(p: Piece, x: number, y: number, z: number) {
   p.tube(BRASS, 0.012, 0.014, 0.28, [x, y + 0.14, z], 'metal');
   p.box(BRASS, [0.02, 0.02, 0.18], [x, y + 0.28, z + 0.08], 'metal');
@@ -102,19 +163,28 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
   switch (item.kind) {
     // --- Kitchen ---
     case 'worktop':
-      p.box(STONE, [w, 0.04, d], [0, 0.92, 0], 'gloss');
-      // A deep worktop is seen from both sides: panel under the overhang at the back
-      if (d > 0.8) p.box(OAK, [w - 0.04, 0.9, 0.03], [0, 0.45, d / 2 - 0.68]);
+      p.box(STONE, [w, 0.04, d], [0, BASE_TOP + 0.02, 0], 'gloss');
+      // A deep worktop is seen from both sides: panel behind the cabinets, under the overhang
+      if (d > 0.8) p.box(OAK, [w - 0.04, BASE_TOP, 0.03], [0, BASE_TOP / 2, d / 2 - 0.635]);
       break;
     case 'cabinet':
-      p.box(shade(FRONT, -0.35), [w, 0.8, d - 0.04], [0, 0.5, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      addFronts(p, FRONT, w, d, 0.1, 0.9, Math.max(1, Math.round(w / 0.55)), 3);
+      addPlinth(p, w, d);
+      addCarcass(p, color ?? FRONT, w, d, PLINTH, BASE_TOP);
+      addDrawers(p, color ?? FRONT, w, d, Math.max(1, Math.round(w / 0.55)));
+      break;
+    case 'cabinet-end':
+      // Closes corners and gaps, in line with the fronts beside it
+      addPlinth(p, w, d);
+      p.box(color ?? FRONT, [w, BASE_TOP - PLINTH, d], [0, (BASE_TOP + PLINTH) / 2, 0]);
+      break;
+    case 'tall-panel':
+      addPlinth(p, w, d);
+      p.box(color ?? FRONT, [w, TALL_TOP - PLINTH, d], [0, (TALL_TOP + PLINTH) / 2, 0]);
       break;
     case 'sink':
-      p.box(shade(color ?? FRONT, -0.35), [w, 0.8, d - 0.04], [0, 0.5, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      addFronts(p, color ?? FRONT, w, d, 0.1, 0.9, 2);
+      addPlinth(p, w, d);
+      addCarcass(p, color ?? FRONT, w, d, PLINTH, BASE_TOP);
+      addDoors(p, color ?? FRONT, w, d, PLINTH, BASE_TOP, 2);
       for (const [x, bw] of [[-w * 0.16, w * 0.44], [w * 0.245, w * 0.27]]) {
         p.box(STEEL, [bw, 0.008, d * 0.62], [x, 0.943, 0.02], 'metal');
         p.box('#7D838A', [bw - 0.05, 0.006, d * 0.62 - 0.05], [x, 0.947, 0.02], 'metal');
@@ -123,14 +193,11 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.tube('#6E8F78', 0.03, 0.03, 0.16, [w * 0.42, 1.02, -d / 2 + 0.08], 'gloss');
       break;
     case 'hob':
-      p.box(shade(FRONT, -0.35), [w, 0.8, d - 0.04], [0, 0.5, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      p.box(FRONT, [w - 0.008, 0.17, 0.02], [0, 0.195, d / 2 - 0.01]);
-      // Oven under an induction hob with a built-in fan in the middle
-      p.box('#17191C', [w - 0.02, 0.58, 0.03], [0, 0.58, d / 2 - 0.01], 'gloss');
-      p.box('#3A2A1C', [w * 0.68, 0.3, 0.006], [0, 0.53, d / 2 + 0.008], 'gloss');
-      p.box(STEEL, [w * 0.74, 0.02, 0.03], [0, 0.74, d / 2 + 0.03], 'metal');
-      p.box('#7FD0E0', [0.1, 0.03, 0.004], [0, 0.82, d / 2 + 0.007], 'glow');
+      addPlinth(p, w, d);
+      addCarcass(p, FRONT, w, d, PLINTH, BASE_TOP);
+      // Drawer, and an oven under an induction hob with a built-in fan in the middle
+      addFront(p, FRONT, w, d, 0, PLINTH, 0.31);
+      addOven(p, w, d, 0.31, BASE_TOP);
       p.box('#101214', [w * 0.92, 0.01, d * 0.84], [0, 0.945, 0], 'gloss');
       p.box('#3C4148', [0.11, 0.006, d * 0.7], [0, 0.952, 0], 'metal');
       for (const x of [-0.25, 0.25]) {
@@ -143,52 +210,57 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.ball(BRASS, 0.016, [w * 0.25, 1.105, -d * 0.2], 'metal');
       break;
     case 'dishwasher':
-      p.box(shade(FRONT, -0.35), [w, 0.8, d - 0.04], [0, 0.5, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      p.box(FRONT, [w - 0.008, 0.79, 0.02], [0, 0.5, d / 2 - 0.01]);
-      p.box(BRASS, [0.24, 0.012, 0.02], [0, 0.82, d / 2 + 0.012], 'metal');
+      addPlinth(p, w, d);
+      addCarcass(p, color ?? FRONT, w, d, PLINTH, BASE_TOP);
+      addFront(p, color ?? FRONT, w, d, 0, PLINTH, BASE_TOP);
+      addHandle(p, d, [0, BASE_TOP - 0.05], 0.18);
       break;
-    case 'wine-fridge':
-      p.box('#17191C', [w, 0.8, d - 0.04], [0, 0.5, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      p.box('#5A3F28', [w - 0.09, 0.7, 0.01], [0, 0.5, d / 2 - 0.016], 'glow');
+    case 'wine-fridge': {
+      // Stands at the end of a row, so its sides match the cabinets and reach the floor
+      const inner = w - 0.04;
+      const back = d - FRONT_THICK;
+      for (const s of [-1, 1]) p.box(FRONT, [0.02, BASE_TOP, d], [s * (w / 2 - 0.01), BASE_TOP / 2, 0]);
+      p.box(DARK, [inner, PLINTH, d - 0.06], [0, PLINTH / 2, -0.03]);
+      p.box('#17191C', [inner, BASE_TOP - PLINTH, back], [0, (BASE_TOP + PLINTH) / 2, -FRONT_THICK / 2]);
+      p.box('#5A3F28', [inner - 0.07, 0.7, 0.004], [0, 0.51, d / 2 - 0.018], 'glow');
       for (let row = 0; row < 5; row++) {
-        const y = 0.2 + row * 0.145;
-        p.box(OAK, [w - 0.1, 0.012, 0.02], [0, y - 0.045, d / 2 + 0.002]);
+        const y = 0.23 + row * 0.137;
+        p.box(OAK, [inner - 0.07, 0.012, 0.012], [0, y - 0.045, d / 2 - 0.01]);
         for (let i = 0; i < 5; i++) {
-          p.tube(['#3E1720', '#24382A', '#6B5A2A'][(row + i) % 3], 0.036, 0.036, 0.03, [(i - 2) * 0.096, y, d / 2 + 0.004], 'gloss', [Math.PI / 2, 0, 0]);
+          p.tube(['#3E1720', '#24382A', '#6B5A2A'][(row + i) % 3], 0.036, 0.036, 0.016, [(i - 2) * 0.092, y, d / 2 - 0.01], 'gloss', [Math.PI / 2, 0, 0]);
         }
       }
       for (const s of [-1, 1]) {
-        p.box('#17191C', [0.035, 0.79, 0.03], [s * (w / 2 - 0.022), 0.5, d / 2 + 0.01], 'gloss');
-        p.box('#17191C', [w - 0.01, 0.035, 0.03], [0, 0.5 + s * 0.377, d / 2 + 0.01], 'gloss');
+        p.box('#17191C', [0.035, BASE_TOP - PLINTH - GAP, FRONT_THICK], [s * (inner / 2 - 0.0175), (BASE_TOP + PLINTH) / 2, (d - FRONT_THICK) / 2], 'gloss');
+        p.box('#17191C', [inner, 0.035, FRONT_THICK], [0, (BASE_TOP + PLINTH) / 2 + s * 0.37, (d - FRONT_THICK) / 2], 'gloss');
       }
-      p.box(STEEL, [0.018, 0.5, 0.025], [w / 2 - 0.02, 0.5, d / 2 + 0.04], 'metal');
+      addHandle(p, d, [inner / 2 - 0.018, 0.51], 0.4, true, STEEL);
       break;
+    }
     case 'fridge':
     case 'freezer':
-      p.box('#8E949A', [w, 2.08, d - 0.05], [0, 1.06, -0.025], 'metal');
-      p.box(DARK, [w, 0.08, d - 0.1], [0, 0.04, -0.03]);
-      p.box(STEEL, [w - 0.01, 2.0, 0.045], [0, 1.09, d / 2 - 0.022], 'metal');
-      p.box(DARK, [0.02, 0.9, 0.03], [(item.kind === 'fridge' ? 1 : -1) * (w / 2 - 0.05), 1.15, d / 2 + 0.03], 'metal');
-      if (item.kind === 'freezer') p.box('#17191C', [0.2, 0.34, 0.01], [0.02, 1.35, d / 2 + 0.003], 'gloss');
-      else p.box('#7FD0E0', [0.1, 0.03, 0.006], [0, 1.72, d / 2 + 0.003], 'glow');
+      addPlinth(p, w, d);
+      addCarcass(p, '#8E949A', w, d, PLINTH, TALL_TOP);
+      addFront(p, STEEL, w, d, 0, PLINTH, TALL_TOP, 'metal');
+      addHandle(p, d, [(item.kind === 'fridge' ? 1 : -1) * (w / 2 - 0.04), 1.15], 0.8, true, DARK);
+      if (item.kind === 'freezer') p.box('#17191C', [0.2, 0.34, 0.004], [0.02, 1.35, d / 2 + 0.001], 'gloss');
+      else p.box('#7FD0E0', [0.1, 0.03, 0.004], [0, 1.72, d / 2 + 0.001], 'glow');
       break;
     case 'oven-tower':
-      p.box(shade(FRONT, -0.35), [w, 2.0, d - 0.04], [0, 1.1, -0.02]);
-      p.box(DARK, [w, 0.1, d - 0.1], [0, 0.05, -0.04]);
-      p.box(FRONT, [w - 0.008, 0.6, 0.02], [0, 0.4, d / 2 - 0.01]);
-      p.box(FRONT, [w - 0.008, 0.33, 0.02], [0, 1.935, d / 2 - 0.01]);
-      for (const [y, h] of [[1.01, 0.58], [1.54, 0.42]]) {
-        p.box('#17191C', [w - 0.02, h, 0.03], [0, y, d / 2 - 0.01], 'gloss');
-        p.box('#3A2A1C', [w * 0.62, h * 0.5, 0.006], [0, y - h * 0.08, d / 2 + 0.008], 'gloss');
-        p.box(STEEL, [w * 0.74, 0.018, 0.03], [0, y + h * 0.28, d / 2 + 0.03], 'metal');
-      }
+      addPlinth(p, w, d);
+      addCarcass(p, FRONT, w, d, PLINTH, TALL_TOP);
+      addFront(p, FRONT, w, d, 0, PLINTH, 0.72);
+      addHandle(p, d, [0, 0.67], 0.18);
+      addOven(p, w, d, 0.72, 1.3);
+      addOven(p, w, d, 1.3, 1.72);
+      addFront(p, FRONT, w, d, 0, 1.72, TALL_TOP);
+      addHandle(p, d, [0, 1.77], 0.18);
       break;
     case 'wall-cabinet':
-      p.box(shade(color ?? FRONT, -0.2), [w, 0.72, d - 0.02], [0, 1.82, -0.01]);
-      addFronts(p, color ?? FRONT, w, d, 1.46, 2.18, Math.max(1, Math.round(w / 0.5)));
-      p.box(LIGHT, [w - 0.1, 0.008, 0.03], [0, 1.455, 0], 'glow');
+      addCarcass(p, color ?? FRONT, w, d, WALL_BOTTOM, TALL_TOP);
+      // Always whole pairs of doors, unless the cabinet is narrow
+      addDoors(p, color ?? FRONT, w, d, WALL_BOTTOM, TALL_TOP, w < 0.6 ? 1 : 2 * Math.max(1, Math.round(w / 0.95)), true);
+      p.box(LIGHT, [w - 0.1, 0.008, 0.03], [0, WALL_BOTTOM - 0.005, 0], 'glow');
       break;
     case 'barstool':
       p.tube(DARK, 0.17, 0.18, 0.02, [0, 0.01, 0], 'metal');

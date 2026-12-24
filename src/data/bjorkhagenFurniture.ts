@@ -27,21 +27,26 @@ const GREY = '#7F8486';
 
 const ROOMS: Record<string, Entry[]> = {
   'vb-kitchen': [
-    // South wall: tall units, then the worktop with a low window and wall cabinets above it, into the corner
-    ['fridge', 6.86, 15.74, 'n'],
-    ['freezer', 7.46, 15.74, 'n'],
-    ['oven-tower', 8.06, 15.74, 'n'],
-    ['worktop', 9.73, 15.74, 'n', 2.74, 0.64],
-    ['dishwasher', 8.66, 15.76, 'n'],
-    ['sink', 9.36, 15.76, 'n'],
-    ['cabinet', 9.93, 15.76, 'n', 0.34],
-    ['wall-cabinet', 9.73, 15.89, 'n', 2.74],
-    // The other leg of the L, a worktop towards the living room
-    ['worktop', 10.6, 14.01, 'w', 2.82, 1.0],
-    ['wine-fridge', 10.42, 12.92, 'n', 0.6, 0.6],
-    ['cabinet', 10.42, 13.71, 'w', 0.98],
-    ['hob', 10.42, 14.6, 'w'],
+    // South wall: tall units, then the worktop with a low window and wall cabinets above it, into the corner.
+    // Backs at y 16.06 and fronts at y 15.46, each piece starting where the one before it ends.
+    ['tall-panel', 6.5, 15.76, 'n'],
+    ['fridge', 6.83, 15.76, 'n'],
+    ['freezer', 7.43, 15.76, 'n'],
+    ['oven-tower', 8.03, 15.76, 'n'],
+    ['worktop', 9.215, 15.75, 'n', 1.77],
+    ['dishwasher', 8.63, 15.76, 'n'],
+    ['sink', 9.33, 15.76, 'n'],
+    ['cabinet', 9.895, 15.76, 'n', 0.33],
+    ['wall-cabinet', 9.715, 15.885, 'n', 2.77],
+    // The corner is closed, with a narrow strip on each side so that drawers and doors clear each other
+    ['cabinet-end', 10.39, 15.76, 'n', 0.66],
+    ['cabinet-end', 10.42, 15.43, 'w'],
+    // The other leg of the L, a worktop towards the living room. Fronts at x 10.12.
+    ['worktop', 10.6, 14.33, 'w', 3.46, 1.0],
     ['cabinet', 10.42, 15.2, 'w', 0.4],
+    ['hob', 10.42, 14.6, 'w'],
+    ['cabinet', 10.42, 13.7, 'w', 1.0],
+    ['wine-fridge', 10.42, 12.91, 'n', 0.6, 0.58],
     ['barstool', 11.32, 13.0, 'w'],
     ['barstool', 11.32, 13.62, 'w'],
     ['barstool', 11.32, 14.24, 'w'],
@@ -86,15 +91,15 @@ const ROOMS: Record<string, Entry[]> = {
     ['pendant', 4.9, 14.0, 's', 0.5],
   ],
   'vb-laundry': [
-    ['washer', 0.47, 12.37, 's'],
-    ['dryer', 1.09, 12.37, 's'],
-    ['worktop', 1.2, 12.38, 's', 2.1, 0.64],
-    ['sink', 1.84, 12.37, 's', 0.8, undefined, WHITE],
-    ['heat-pump', 2.58, 12.38, 's'],
-    ['wall-cabinet', 0.98, 12.25, 's', 1.6, undefined, WHITE],
+    ['washer', 0.46, 12.37, 's'],
+    ['dryer', 1.06, 12.37, 's'],
+    ['worktop', 1.16, 12.38, 's', 2.02],
+    ['sink', 1.76, 12.37, 's', 0.8, undefined, WHITE],
+    ['heat-pump', 2.47, 12.38, 's'],
+    ['wall-cabinet', 1.16, 12.24, 's', 2.0, undefined, WHITE],
     // Bench for folding under the window, and storage by the inner wall
-    ['cabinet', 0.43, 15.1, 'e', 1.7],
-    ['worktop', 0.44, 15.1, 'e', 1.75, 0.64],
+    ['cabinet', 0.44, 15.1, 'e', 1.7],
+    ['worktop', 0.45, 15.1, 'e', 1.74],
     ['wardrobe', 3.08, 15.1, 'w', 1.9, 0.5],
     ['basket', 0.4, 13.95, 'e'],
     ['rug', 1.7, 14.3, 'n', 0.9, 2.2, GREY],
@@ -272,7 +277,7 @@ const TERRACES: Record<string, Entry[]> = {
   ],
 };
 
-const cm = (n: number) => Number(n.toFixed(2));
+const mm = (n: number) => Number(n.toFixed(3));
 
 function furnish<T extends { id: string; x: number; y: number }>(
   areas: T[],
@@ -284,8 +289,8 @@ function furnish<T extends { id: string; x: number; y: number }>(
           ...area,
           furniture: entries[area.id].map(([kind, x, y, facing, width, depth, color]) => ({
             kind,
-            x: cm(x - area.x),
-            y: cm(y - area.y),
+            x: mm(x - area.x),
+            y: mm(y - area.y),
             facing: SIDE[facing],
             ...(width && { width }),
             ...(depth && { depth }),

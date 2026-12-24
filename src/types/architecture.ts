@@ -50,6 +50,8 @@ export type FurnishingKind =
   | 'freezer'
   | 'oven-tower'
   | 'wall-cabinet'
+  | 'cabinet-end'
+  | 'tall-panel'
   | 'barstool'
   | 'dining-table'
   | 'sofa'
