@@ -10,17 +10,19 @@ interface FurnishingSpec {
 }
 
 export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
-  // Kitchen. The cabinets stand under a separate worktop.
-  worktop: { label: 'Bänkskiva', width: 2.4, depth: 0.64, layer: 'floor' },
+  // Kitchen. The cabinets stand under a separate worktop, all 0.6 m deep with their fronts in line.
+  worktop: { label: 'Bänkskiva', width: 2.4, depth: 0.62, layer: 'floor' },
   cabinet: { label: 'Underskåp', width: 0.6, depth: 0.6, layer: 'floor' },
   sink: { label: 'Diskho', width: 0.8, depth: 0.6, layer: 'floor' },
   hob: { label: 'Spis med ugn', width: 0.8, depth: 0.6, layer: 'floor' },
   dishwasher: { label: 'Diskmaskin', width: 0.6, depth: 0.6, layer: 'floor' },
   'wine-fridge': { label: 'Vinkyl', width: 0.6, depth: 0.6, layer: 'floor' },
-  fridge: { label: 'Kyl', width: 0.6, depth: 0.64, layer: 'floor' },
-  freezer: { label: 'Frys', width: 0.6, depth: 0.64, layer: 'floor' },
-  'oven-tower': { label: 'Ugn och mikro', width: 0.6, depth: 0.64, layer: 'floor' },
+  fridge: { label: 'Kyl', width: 0.6, depth: 0.6, layer: 'floor' },
+  freezer: { label: 'Frys', width: 0.6, depth: 0.6, layer: 'floor' },
+  'oven-tower': { label: 'Ugn och mikro', width: 0.6, depth: 0.6, layer: 'floor' },
   'wall-cabinet': { label: 'Väggskåp', width: 0.9, depth: 0.35, layer: 'wall' },
+  'cabinet-end': { label: 'Passbit', width: 0.06, depth: 0.6, layer: 'floor' },
+  'tall-panel': { label: 'Täcksida', width: 0.06, depth: 0.6, layer: 'floor' },
   barstool: { label: 'Barstol', width: 0.42, depth: 0.42, layer: 'floor' },
   'dining-table': { label: 'Matbord med stolar', width: 2.2, depth: 0.95, layer: 'floor' },
   // Living areas
@@ -108,9 +110,11 @@ export function getFootprint(item: Pick<PlacedFurnishing, 'width' | 'depth' | 'f
   return { w: turned ? item.depth : item.width, d: turned ? item.width : item.depth };
 }
 
-/** Trees, plants and the like are as deep as they are wide */
-const isRound = (kind: FurnishingKind) =>
-  FURNISHINGS[kind].width === FURNISHINGS[kind].depth && kind !== 'shower' && kind !== 'round-rug';
+/** Lamps, trees and the like are as deep as they are wide. Cabinets keep their depth whatever their width. */
+const ROUND = new Set<FurnishingKind>([
+  'side-table', 'pendant', 'floor-lamp', 'barstool', 'basket', 'pouf', 'plant', 'tree', 'parasol',
+  'fire-pit', 'boulder', 'garden-light', 'birch', 'pine', 'fruit-tree', 'cherry', 'maple',
+]);
 
 type Area = Pick<Room, 'x' | 'y' | 'width' | 'depth'> & { furniture?: Furnishing[] };
 
@@ -123,7 +127,7 @@ export function getFurnishings(area: Area): PlacedFurnishing[] {
       x: area.x + f.x,
       y: area.y + f.y,
       width: f.width ?? FURNISHINGS[f.kind].width,
-      depth: f.depth ?? (isRound(f.kind) ? f.width : undefined) ?? FURNISHINGS[f.kind].depth,
+      depth: f.depth ?? (ROUND.has(f.kind) ? f.width : undefined) ?? FURNISHINGS[f.kind].depth,
     }))
     .sort((a, b) => LAYERS.indexOf(FURNISHINGS[a.kind].layer) - LAYERS.indexOf(FURNISHINGS[b.kind].layer));
 }
@@ -133,7 +137,7 @@ export function getSeats(width: number) {
   return { perSide: Math.max(1, Math.floor(width / 0.66)), ends: width >= 2.6 };
 }
 
-const cm = (n: number) => Number(n.toFixed(2));
+const mm = (n: number) => Number(n.toFixed(3));
 
 /** Pieces against the east and south walls follow when the room gets another size */
 export function resizeFurniture(
@@ -152,8 +156,8 @@ export function resizeFurniture(
     const atSouth = f.y - d / 2 > 0.3 && from.depth - f.y - d / 2 < 0.3;
     return {
       ...f,
-      x: atEast ? cm(f.x + to.width - from.width) : f.x,
-      y: atSouth ? cm(f.y + to.depth - from.depth) : f.y,
+      x: atEast ? mm(f.x + to.width - from.width) : f.x,
+      y: atSouth ? mm(f.y + to.depth - from.depth) : f.y,
     };
   });
 }
@@ -166,8 +170,8 @@ export function flipFurniture(area: Area, axis: 'x' | 'y'): Furnishing[] | undef
       : { north: 'south', south: 'north', east: 'east', west: 'west' };
   return area.furniture?.map((f) => ({
     ...f,
-    x: axis === 'x' ? cm(area.width - f.x) : f.x,
-    y: axis === 'y' ? cm(area.depth - f.y) : f.y,
+    x: axis === 'x' ? mm(area.width - f.x) : f.x,
+    y: axis === 'y' ? mm(area.depth - f.y) : f.y,
     facing: swap[f.facing],
   }));
 }

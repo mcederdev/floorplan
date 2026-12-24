@@ -68,6 +68,9 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
         return <rect x={l} y={t} width={w} height={d} fill="none" stroke={STROKE} strokeWidth={0.7} strokeDasharray="4 2.5" />;
       case 'worktop':
         return body('#F4F2EE');
+      case 'cabinet-end':
+      case 'tall-panel':
+        return body('#F4F2EE');
       case 'cabinet':
         return <line x1={l} y1={d / 2} x2={w / 2} y2={d / 2} {...line} strokeWidth={0.5} />;
       case 'sink':
