@@ -12,7 +12,7 @@ import {
   type RoomType,
   type WallSide,
 } from '../types/architecture';
-import { calcRoomArea, makeId } from '../utils/geometry';
+import { calcRoomArea, getOpeningHeights, makeId } from '../utils/geometry';
 
 interface RoomInspectorProps {
   room: Room;
@@ -57,6 +57,8 @@ export function RoomInspector({
     const width = Math.min(wallLen - 0.3, Math.max(0.5, next.width || 0.5));
     const offset = Math.min(wallLen - width - 0.1, Math.max(0.15, next.offset || 0.15));
     const cm = (n: number) => Math.round(n * 100) / 100;
+    if (next.sill !== undefined) next.sill = cm(Math.min(2, Math.max(0, next.sill || 0)));
+    if (next.head !== undefined) next.head = cm(Math.min(2.6, Math.max((next.sill ?? 0.83) + 0.3, next.head || 0)));
     onUpdate(
       {
         openings: room.openings.map((o) =>
@@ -266,6 +268,24 @@ export function RoomInspector({
                         className="w-full px-1.5 py-1 bg-white border border-[#DADDE2] rounded font-mono-tabular text-[#17191D]"
                       />
                     </label>
+                    {op.type === 'window' &&
+                      ([
+                        ['sill', 'Underkant (m)'],
+                        ['head', 'Överkant (m)'],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} title="Höjd över golvet">
+                          <span className="block text-[#555B66]">{label}</span>
+                          <input
+                            type="number"
+                            step={0.1}
+                            min={0}
+                            max={2.6}
+                            value={getOpeningHeights(op)[key]}
+                            onChange={(e) => handleChangeOpening(op, { [key]: Number(e.target.value) })}
+                            className="w-full px-1.5 py-1 bg-white border border-[#DADDE2] rounded font-mono-tabular text-[#17191D]"
+                          />
+                        </label>
+                      ))}
                   </div>
                 </div>
               );

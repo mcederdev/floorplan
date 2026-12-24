@@ -37,6 +37,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       openings: [
         // Mellan hörnkaminen och trappan är väggen fönsterlös för tv:n
         { id: 'op-1b', side: 'east', type: 'window', offset: 7.0, width: 1.2 },
+        // Från golv till tak mellan köket och bokhyllorna
+        { id: 'op-3c', side: 'south', type: 'window', offset: 0.2, width: 0.85, sill: 0, head: 2.58 },
         // Väster om fönstret står bokhyllorna
         { id: 'op-3b', side: 'south', type: 'window', offset: 4.7, width: 2.2 },
       ],
@@ -53,7 +55,8 @@ const BJORKHAGEN = furnishBjorkhagen({
       floorFinish: 'oak',
       openPlanSides: ['east'],
       openings: [
-        { id: 'op-5', side: 'south', type: 'window', offset: 2.05, width: 1.6 },
+        // Lågt och långt fönster mellan bänkskivan och väggskåpen
+        { id: 'op-5', side: 'south', type: 'window', offset: 2.03, width: 2.6, sill: 1.0, head: 1.4 },
       ],
     },
     {

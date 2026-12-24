@@ -34,6 +34,9 @@ export interface Opening {
   /** Offset from left/top of wall in meters */
   offset: number;
   width: number;
+  /** Windows: lower and upper edge above the floor in meters, otherwise the standard height */
+  sill?: number;
+  head?: number;
 }
 
 export type FurnishingKind =

@@ -1158,6 +1158,13 @@ export function getVoidWindows(v: FloorVoid, x0: number, x1: number): [number, n
     return [c - width / 2, c + width / 2];
   });
 }
+/** Lower and upper edge of a window or door above the floor */
+export function getOpeningHeights(op: Opening): { sill: number; head: number } {
+  if (op.type !== 'window') return { sill: 0, head: 2.15 };
+  const sill = op.sill ?? 0.83;
+  return { sill, head: Math.max(sill + 0.3, op.head ?? 2.21) };
+}
+
 /** Lower and upper edge of those windows above the upper floor */
 export const VOID_WINDOW_SILL = 1.15;
 export const VOID_WINDOW_TOP = 2.21;
