@@ -245,6 +245,16 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
             <circle cx={0} cy={t + 0.14 * scale} r={1.8} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.7} />
           </>
         );
+      case 'bath-shower':
+        return (
+          <>
+            <line x1={0} y1={t} x2={0} y2={0} stroke="#7FA9C2" strokeWidth={1.2} />
+            <rect x={-0.13 * scale} y={t} width={0.26 * scale} height={0.05 * scale} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.7} />
+            <circle r={0.13 * scale} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.8} />
+          </>
+        );
+      case 'shower-screen':
+        return <line x1={l} y1={0} x2={-l} y2={0} stroke="#4F88A8" strokeWidth={2.2} />;
       case 'sauna-bench':
         return (
           <>

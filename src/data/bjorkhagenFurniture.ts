@@ -132,15 +132,17 @@ const ROOMS: Record<string, Entry[]> = {
     ['blind', 6.22, 5.5, 'w', 1.9, undefined, SAND],
   ],
   'vb-bath': [
-    // Along the outer wall, under the window
-    ['bathtub', 0.54, 8.0, 'e', 1.8, 0.8],
+    // Along the outer wall under the window, with a shower at the end by the vanity
+    ['bathtub', 0.54, 8.22, 'e', 1.8, 0.8],
+    ['bath-shower', 0.54, 8.87, 'n'],
+    ['shower-screen', 0.92, 8.69, 'e'],
     ['vanity', 1.75, 8.88, 'n', 1.0],
     ['toilet', 2.75, 8.8, 'n'],
     ['basket', 3.6, 8.88, 'n', 0.4, 0.36],
-    ['rug', 1.32, 7.9, 'e', 1.0, 0.6, GREY],
+    ['rug', 1.32, 7.85, 'e', 1.0, 0.6, GREY],
     ['towel-rail', 1.4, 6.94, 's'],
     ['wall-cabinet', 2.5, 7.05, 's', 0.7, 0.24, '#C49A6C'],
-    ['plant', 3.62, 7.12, 'w', 0.34],
+    ['plant', 0.45, 7.1, 's', 0.34],
     ['pendant', 2.0, 7.9, 's', 0.32],
   ],
   'vb-bed2': [
