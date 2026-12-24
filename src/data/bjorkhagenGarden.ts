@@ -103,7 +103,7 @@ export const BJORKHAGEN_GARDEN: Garden = {
     { id: 'tr-infart', kind: 'paving', label: 'Infart', x: -8.2, y: 22.5, width: 6.0, depth: 4.5 },
     { id: 'tr-gang-carport', kind: 'paving', x: -2.2, y: 18.9, width: 5.95, depth: 1.4 },
     { id: 'tr-gang-entre', kind: 'paving', x: 3.75, y: 18.8, width: 2.3, depth: 8.2 },
-    { id: 'tr-carport', kind: 'carport', label: 'Carport', x: -8.2, y: 11.4, width: 6.0, depth: 11.1, facing: 'south', screen: 'west', storage: 5.5, storageLabel: 'Verkstad', storeroom: 1.95, garage: 3.3 },
+    { id: 'tr-carport', kind: 'carport', label: 'Carport', x: -8.2, y: 11.4, width: 6.0, depth: 11.1, facing: 'south', screen: 'west', storage: 5.5, storageLabel: 'Verkstad', storeroom: 1.95, garage: 3.3, solar: true },
     { id: 'tr-rabatt-pool', kind: 'bed', planting: 'grasses', x: 8.5, y: -5.7, width: 8.4, depth: 1.15 },
     { id: 'tr-rabatt-ost', kind: 'bed', planting: 'flowers', x: 19.1, y: -4.5, width: 1.4, depth: 12.1 },
     { id: 'tr-rabatt-vast', kind: 'bed', planting: 'shrubs', x: 4.4, y: -1.4, width: 1.9, depth: 3.55 },

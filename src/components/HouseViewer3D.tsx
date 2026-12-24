@@ -85,6 +85,8 @@ import { getFootprint, getFurnishings, type PlacedFurnishing } from '../utils/fu
 import { buildFurnishings, buildTallLibrary } from '../utils/furnishings3d';
 import { getCarportParts, getDeckHeight } from '../utils/garden';
 import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
+import { getRoofPanels } from '../utils/solar';
+import { buildRoofPanels } from '../utils/solar3d';
 import { getCarportLayout } from '../utils/carport';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
 import { getJacuzzi, getTerraceStairs } from '../utils/terraceStairs';
@@ -2957,6 +2959,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         });
         if (skylight) roofGroup.add(skylight);
       }
+
+      const roofPanels = getRoofPanels(project);
+      if (roofPanels.length > 0) roofGroup.add(buildRoofPanels(roofPanels));
 
       // Plain chimney for houses without a stove of their own
       if (wings.length > 0 && !project.fireplaces?.length && project.roofType === 'gable') {

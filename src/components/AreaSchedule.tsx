@@ -14,6 +14,7 @@ import {
   estimateBuildCostSEK,
   formatSEK,
 } from '../utils/geometry';
+import { getSolarTotals } from '../utils/solar';
 
 interface AreaScheduleProps {
   project: HouseProject;
@@ -30,6 +31,7 @@ export function AreaSchedule({
 }: AreaScheduleProps) {
   const [standard, setStandard] = useState<BuildStandard>('standard');
   const stats = useMemo(() => calcTotalArea(project), [project]);
+  const solar = useMemo(() => getSolarTotals(project), [project]);
   const cost = useMemo(
     () => estimateBuildCostSEK(stats.boa, stats.terraceArea, standard),
     [stats.boa, stats.terraceArea, standard]
@@ -97,6 +99,7 @@ export function AreaSchedule({
             </div>
             <div className="text-[11px] text-[#7A818C] mt-0.5 tabular-nums">
               Takhöjd {project.ceilingHeight.toFixed(2).replace('.', ',')} m inne
+              {solar.count > 0 && ` · ${solar.count} solpaneler, ${solar.kw.toFixed(1).replace('.', ',')} kW`}
             </div>
           </div>
 
@@ -106,7 +109,12 @@ export function AreaSchedule({
               {formatSEK(cost.total)}
             </div>
             <div className="text-[11px] text-[#7A818C] mt-0.5 tabular-nums">
-              ca {cost.perSqm.toLocaleString('sv-SE')} kr/m². Tomt{project.garden ? ', pool, trädgård och carport' : ''} ingår inte
+              ca {cost.perSqm.toLocaleString('sv-SE')} kr/m². {[
+                'Tomt',
+                ...(solar.count > 0 ? ['solpaneler'] : []),
+                ...(project.garden ? ['pool', 'trädgård', 'carport'] : []),
+              ].join(', ').replace(/, ([^,]*)$/, ' och $1')}{' '}
+              ingår inte
             </div>
           </div>
         </div>

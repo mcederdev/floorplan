@@ -37,6 +37,7 @@ import {
   getStairwell,
   getStairwellWalls,
 } from '../utils/geometry';
+import { getRoofPanels } from '../utils/solar';
 import { getDeckHeight } from '../utils/garden';
 import { getJacuzzi, getStairPosts, getTerraceStairs } from '../utils/terraceStairs';
 
@@ -417,6 +418,23 @@ function buildFacade(project: HouseProject, side: WallSide) {
       }),
     });
   }
+
+  // Solar panels on the roof slope facing the viewer
+  getRoofPanels(project).forEach(({ corners: [nw, ne, se, sw], at }, i) => {
+    const [a, b, c, d] = { south: [sw, se, ne, nw], north: [nw, ne, se, sw], east: [ne, se, sw, nw], west: [nw, sw, se, ne] }[side];
+    if (d[2] < a[2] + 0.05) return;
+    const ridge = Math.max(
+      ...wings.map((w) => nearness(horizontal ? (w.minY + w.maxY) / 2 : (w.minX + w.maxX) / 2))
+    );
+    parts.push({
+      near: Math.max(nearness(horizontal ? at[1] : at[0]), ridge) + 0.02,
+      el: poly(`sol${i}`, [a, b, c, d].map((p): [number, number] => [horizontal ? p[0] : p[1], p[2]]), {
+        fill: '#1B2433',
+        stroke: '#5A6780',
+        strokeWidth: 0.9,
+      }),
+    });
+  });
 
   // Dormers: the gable from the front, side wall and roof in profile from the sides
   for (const d of project.dormers ?? []) {

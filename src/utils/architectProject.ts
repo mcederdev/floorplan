@@ -13,6 +13,7 @@ import type {
   RoomType,
   Dormer,
   Skylight,
+  SolarGroup,
   SunShading,
   Staircase,
   Terrace,
@@ -159,7 +160,7 @@ export function sanitizeArchitectProject(
 
   /** Uses the architect's list when given, otherwise keeps what the current house has */
   const merge = <T extends { id: string }>(
-    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'glassWalls' | 'skylights' | 'dormers' | 'terraces',
+    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'glassWalls' | 'skylights' | 'dormers' | 'solarPanels' | 'terraces',
     max: number,
     clean: (item: Raw, idx: number, prev: T | undefined) => T
   ): T[] => {
@@ -195,6 +196,7 @@ export function sanitizeArchitectProject(
           screen: oneOf(a.screen, ['west', 'east'], 'west'),
           storage: Math.min(6, Math.max(0, Number(a.storage) || 0)),
           ...(typeof a.storageLabel === 'string' && { storageLabel: text(a.storageLabel, 'Förråd') }),
+          ...(a.solar === true && { solar: true }),
           ...(Number(a.storeroom) > 0 && { storeroom: meters(a.storeroom, 2, 1.2, 4) }),
           ...(Number(a.garage) > 0 && { garage: meters(a.garage, 3.3, 2.8, 8) }),
         }),
@@ -288,6 +290,11 @@ export function sanitizeArchitectProject(
     facing: oneOf(d.facing, ['north', 'south'], prev?.facing ?? 'south'),
     pitchDeg: meters(d.pitchDeg, prev?.pitchDeg ?? 42, 20, 55),
   }));
+  const solarPanels = merge<SolarGroup>('solarPanels', 16, (s, i) => ({
+    id: text(s.id, `sol-${i}`),
+    ...box(s, 0.8, 30),
+    ...(s.portrait === true && { portrait: true }),
+  }));
   const rawShading = isRaw(raw.shading) ? raw.shading : undefined;
   const shading: SunShading | undefined = rawShading
     ? {
@@ -345,6 +352,7 @@ export function sanitizeArchitectProject(
     glassWalls,
     skylights,
     dormers,
+    solarPanels,
     shading,
     mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),
     updatedAt: new Date().toISOString(),

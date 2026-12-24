@@ -404,6 +404,17 @@ const BJORKHAGEN = furnishBjorkhagen({
   ],
   // Mitt över den öppna ytan på plan 2 och skjutdörren till balkongen
   dormers: [{ id: 'tk-allrum', x: 8.0, y: 14.1, width: 2.7, facing: 'south', pitchDeg: 42 }],
+  // Takfallet mot söder får mest sol. Rad under rad från nocken, runt takfönstren
+  solarPanels: [
+    { id: 'sol-soder-1', x: 5.43, y: 9.87, width: 13.92, depth: 0.97 },
+    { id: 'sol-soder-2', x: 5.43, y: 8.89, width: 13.92, depth: 0.97 },
+    { id: 'sol-soder-3', x: 7.17, y: 7.39, width: 10.44, depth: 0.97 },
+    // Förmiddags- och eftermiddagssol på västra flygelns två takfall
+    { id: 'sol-flygel-1', x: 3.39, y: 5.19, width: 1.47, depth: 3.45, portrait: true },
+    { id: 'sol-flygel-2', x: 4.87, y: 5.18, width: 1.47, depth: 2.3, portrait: true },
+    { id: 'sol-flygel-3', x: 1.54, y: 5.19, width: 1.47, depth: 3.45, portrait: true },
+    { id: 'sol-flygel-4', x: 0.06, y: 5.18, width: 1.47, depth: 2.3, portrait: true },
+  ],
   shading: { glassWalls: true, skylights: true, pergola: true },
   mediaWalls: [
     {
