@@ -58,6 +58,7 @@ import {
   getFirstFlight,
   FLOOR_SLAB_H,
   getRailingSpan,
+  getStairwell,
   getStairwellWalls,
   snap,
 } from '../utils/geometry';
@@ -1491,8 +1492,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                       const wall = { stroke: '#1D2025', strokeWidth: 9, strokeLinecap: 'square' as const };
                       const small = getVoidWindows(v, x0, x1);
                       const panes = small.length > 0 ? small : [[x0, x1]];
-                      const touches = (edge: number, own: (r: Room) => number) =>
-                        floorRooms.some(
+                      const touches = (edge: number, own: (r: Pick<Room, 'x' | 'width'>) => number) =>
+                        [...floorRooms, ...(project.staircases ?? []).map(getStairwell)].some(
                           (r) => Math.abs(own(r) - edge) < 0.2 && r.y < v.y + v.depth && r.y + r.depth > v.y
                         );
                       return (
@@ -1529,6 +1530,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                         </>
                       );
                     })()}
+                    {vw > 250 && (
+                    <>
                     <rect
                       x={vx + vw / 2 - 118}
                       y={labelY - 12}
@@ -1551,6 +1554,8 @@ export const FloorPlan2D = forwardRef<FloorPlan2DHandle, FloorPlan2DProps>(
                     >
                       {v.label} · {area} m²
                     </text>
+                    </>
+                    )}
                   </g>
                 );
               })}

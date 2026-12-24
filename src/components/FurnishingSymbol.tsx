@@ -117,6 +117,18 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
           </>
         );
       }
+      case 'sofa-bed': {
+        const back = 0.24 * scale;
+        // Dashed: the bed when it is unfolded
+        return (
+          <>
+            <rect x={l} y={-t} width={w} height={1.05 * scale} fill="none" stroke={STROKE} strokeWidth={0.8} strokeDasharray="4 3" />
+            {body(FILL, STROKE, 4)}
+            <rect x={l} y={t} width={w} height={back} rx={3} fill={SOFT} stroke={STROKE} strokeWidth={0.8} />
+            <line x1={0} y1={t + back} x2={0} y2={-t} {...line} />
+          </>
+        );
+      }
       case 'sofa':
       case 'outdoor-sofa': {
         const arm = 0.17 * scale;
@@ -273,6 +285,21 @@ export const FurnishingSymbol: React.FC<{ item: PlacedFurnishing; scale: number 
             <circle cx={0} cy={t + 0.14 * scale} r={1.8} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.7} />
           </>
         );
+      case 'corner-bath': {
+        // The same outline as in 3D, with the corner of the room to the back and left
+        const outline = (by: number) => {
+          const [x0, y0, x1, y1] = [l + by, t + by, -l - by, -t - by];
+          const [cx, cy] = [x0 + (x1 - x0) * 0.52, y0 + (y1 - y0) * 0.52];
+          return `M${x0} ${y0} H${x1} V${cy} C${x1} ${cy + 0.2 * d} ${cx + 0.2 * w} ${y1} ${cx} ${y1} H${x0} Z`;
+        };
+        return (
+          <>
+            <path d={outline(0)} fill={FILL} stroke={STROKE} strokeWidth={1} strokeLinejoin="round" />
+            <path d={outline(0.12 * scale)} fill="rgba(191,224,240,0.45)" stroke="#7FA9C2" strokeWidth={0.8} strokeLinejoin="round" />
+            <circle cx={l + 0.2 * scale} cy={t + 0.2 * scale} r={1.8} fill="#FFFFFF" stroke="#7FA9C2" strokeWidth={0.7} />
+          </>
+        );
+      }
       case 'bath-shower':
         return (
           <>

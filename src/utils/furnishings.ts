@@ -27,6 +27,7 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   'dining-table': { label: 'Matbord med stolar', width: 2.2, depth: 0.95, layer: 'floor' },
   // Living areas
   sofa: { label: 'Soffa', width: 2.2, depth: 0.95, layer: 'floor' },
+  'sofa-bed': { label: 'Bäddsoffa', width: 2.0, depth: 0.95, layer: 'floor' },
   armchair: { label: 'Fåtölj', width: 0.8, depth: 0.82, layer: 'floor' },
   'coffee-table': { label: 'Soffbord', width: 1.1, depth: 0.6, layer: 'floor' },
   'side-table': { label: 'Sidobord', width: 0.42, depth: 0.42, layer: 'floor' },
@@ -51,6 +52,8 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   vanity: { label: 'Kommod med spegel', width: 1.0, depth: 0.48, layer: 'floor' },
   shower: { label: 'Dusch', width: 0.9, depth: 0.9, layer: 'floor' },
   bathtub: { label: 'Badkar', width: 1.7, depth: 0.7, layer: 'floor' },
+  // Stands in the corner to the back and left, seen from behind
+  'corner-bath': { label: 'Hörnbadkar för två', width: 1.5, depth: 1.5, layer: 'floor' },
   // Stand at the short end and along the front edge of a bathtub
   'bath-shower': { label: 'Takdusch och handdusch', width: 0.5, depth: 0.5, layer: 'ceiling' },
   'shower-screen': { label: 'Duschvägg på badkar', width: 0.85, depth: 0.03, layer: 'ceiling' },
@@ -186,10 +189,15 @@ export function flipFurniture(area: Area, axis: 'x' | 'y'): Furnishing[] | undef
     axis === 'x'
       ? { north: 'north', south: 'south', east: 'west', west: 'east' }
       : { north: 'south', south: 'north', east: 'east', west: 'west' };
+  // A corner bath is not alike on both sides, so it turns to stay in its corner
+  const corner: Record<WallSide, WallSide> =
+    axis === 'x'
+      ? { south: 'west', west: 'south', east: 'north', north: 'east' }
+      : { south: 'east', east: 'south', west: 'north', north: 'west' };
   return area.furniture?.map((f) => ({
     ...f,
     x: axis === 'x' ? mm(area.width - f.x) : f.x,
     y: axis === 'y' ? mm(area.depth - f.y) : f.y,
-    facing: swap[f.facing],
+    facing: (f.kind === 'corner-bath' ? corner : swap)[f.facing],
   }));
 }

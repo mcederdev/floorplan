@@ -1,19 +1,7 @@
-import type { Furnishing, FurnishingKind, HouseProject, WallSide } from '../types/architecture';
+import type { HouseProject } from '../types/architecture';
+import { furnish, type Entry } from './furnish';
 
 /** Furniture of Villa Björkhagen, written in the coordinates of the whole house */
-
-export const SIDE: Record<string, WallSide> = { n: 'north', s: 'south', e: 'east', w: 'west' };
-
-/** Kind, centre x and y, direction of the front, then width, depth and colour when not standard */
-export type Entry = [
-  kind: FurnishingKind,
-  x: number,
-  y: number,
-  facing: 'n' | 's' | 'e' | 'w',
-  width?: number,
-  depth?: number,
-  color?: string
-];
 
 const SAGE = '#8A9A83';
 const RUST = '#B5674A';
@@ -279,30 +267,6 @@ const TERRACES: Record<string, Entry[]> = {
     ['planter', 6.12, 5.0, 'w', 0.9, 0.36],
   ],
 };
-
-const mm = (n: number) => Number(n.toFixed(3));
-
-function furnish<T extends { id: string; x: number; y: number }>(
-  areas: T[],
-  entries: Record<string, Entry[]>
-): (T & { furniture?: Furnishing[] })[] {
-  return areas.map((area) =>
-    entries[area.id]
-      ? {
-          ...area,
-          furniture: entries[area.id].map(([kind, x, y, facing, width, depth, color]) => ({
-            kind,
-            x: mm(x - area.x),
-            y: mm(y - area.y),
-            facing: SIDE[facing],
-            ...(width && { width }),
-            ...(depth && { depth }),
-            ...(color && { color }),
-          })),
-        }
-      : area
-  );
-}
 
 export function furnishBjorkhagen(project: HouseProject): HouseProject {
   return {

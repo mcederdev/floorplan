@@ -1,5 +1,5 @@
 import type { HouseProject } from '../types/architecture';
-import { PRESET_PROJECTS } from '../data/presets';
+import { MAIN_HOUSE_IDS, PRESET_PROJECTS } from '../data/presets';
 
 /** Bump whenever `PRESET_PROJECTS[0]` changes, so untouched copies of the old template go away */
 export const STORAGE_VERSION = 51;
@@ -8,6 +8,22 @@ export const ACTIVE_KEY = `ritstudio_active_id_v${STORAGE_VERSION}`;
 
 /** Templates carry a whole-second timestamp, saved edits always have milliseconds */
 export const isEdited = (p: HouseProject) => /\.\d+Z$/.test(p.updatedAt ?? '');
+
+const copyOf = (p: HouseProject) => JSON.parse(JSON.stringify(p)) as HouseProject;
+
+/** Templates that were saved without changes follow the template when it is redrawn */
+const refresh = (p: HouseProject): HouseProject => {
+  const preset = PRESET_PROJECTS.find((t) => t.id === p.id);
+  return preset && !isEdited(p) ? copyOf(preset) : p;
+};
+
+/** The main houses, as saved or else as drawn from the start, followed by the user's own projects */
+export function listHouses(saved: HouseProject[]): HouseProject[] {
+  const main = MAIN_HOUSE_IDS.flatMap(
+    (id) => saved.find((p) => p.id === id) ?? PRESET_PROJECTS.find((p) => p.id === id) ?? []
+  );
+  return [...main, ...saved.filter((p) => !MAIN_HOUSE_IDS.includes(p.id))];
+}
 
 /** An edited template from an older version is kept beside the new template, as its own project */
 export function fromOlderVersion(p: HouseProject, version: number): HouseProject {
@@ -36,14 +52,14 @@ export function loadInitialState(): { projects: HouseProject[]; active: HousePro
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].rooms) {
         const activeId = localStorage.getItem(ACTIVE_KEY);
-        const found = parsed.find((p: HouseProject) => p.id === activeId) ?? parsed[0];
-        return { projects: parsed, active: found };
+        const projects = (parsed as HouseProject[]).map(refresh);
+        return { projects, active: projects.find((p) => p.id === activeId) ?? projects[0] };
       }
     }
   } catch {
     // Fallback to default preset
   }
-  const starter = JSON.parse(JSON.stringify(PRESET_PROJECTS[0])) as HouseProject;
+  const starter = copyOf(PRESET_PROJECTS[0]);
   let older: HouseProject[] = [];
   try {
     older = loadOlderProjects();

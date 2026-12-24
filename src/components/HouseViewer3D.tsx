@@ -2446,8 +2446,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
             floor2Group.add(mullion);
           }
 
-          // East exterior side wall enclosing the double-height void (if no adjacent F2 room)
-          const hasEastRoom = f2Rooms.some(
+          // East exterior side wall enclosing the double-height void (if no adjacent F2 room or stairwell)
+          const beside = [...f2Rooms, ...(project.staircases ?? []).map(getStairwell)];
+          const hasEastRoom = beside.some(
             (r) => Math.abs(r.x - (v.x + v.width)) < 0.2 && r.y < v.y + v.depth && r.y + r.depth > v.y
           );
           if (!hasEastRoom) {
@@ -2472,7 +2473,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
           }
 
           // West exterior side wall enclosing any uncovered portion of the void (e.g. beside Plan 2 veranda)
-          const westCoveredIntervals = f2Rooms
+          const westCoveredIntervals = beside
             .filter((r) => Math.abs(r.x + r.width - v.x) < 0.2)
             .map((r) => [Math.max(v.y, r.y), Math.min(v.y + v.depth, r.y + r.depth)] as [number, number])
             .filter(([s, e]) => e > s + 0.05)
@@ -2845,7 +2846,12 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
         const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, walkLen), walkMat);
         walkway.position.set(wx, 0.02, wz);
         walkway.receiveShadow = true;
-        houseGroup.add(walkway);
+        // A garden can have a path of its own to the steps, coming from the side
+        const foot = wallZ + dir * (porchD + 0.9);
+        const ownPath = project.garden?.areas.some(
+          (a) => a.kind === 'paving' && a.width > a.depth && a.x < wx && a.x + a.width > wx && a.y < foot && a.y + a.depth > foot
+        );
+        if (!ownPath) houseGroup.add(walkway);
       } else {
         const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 5.2), walkMat);
         walkway.position.set(cx, 0.02, houseBounds.maxY + 2.6);
@@ -2963,8 +2969,9 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       const roofPanels = getRoofPanels(project);
       if (roofPanels.length > 0) roofGroup.add(buildRoofPanels(roofPanels));
 
-      // Plain chimney for houses without a stove of their own
-      if (wings.length > 0 && !project.fireplaces?.length && project.roofType === 'gable') {
+      // Plain chimney for houses without a stove of their own, unless they are heated by a heat pump
+      const hasHeatPump = project.rooms.some((r) => r.furniture?.some((f) => f.kind === 'heat-pump'));
+      if (!hasHeatPump && wings.length > 0 && !project.fireplaces?.length && project.roofType === 'gable') {
         const wing = wings[0];
         const chX = wing.minX + wing.width * 0.24;
         const chZ = (wing.minY + wing.maxY) / 2 - wing.depth * 0.1;

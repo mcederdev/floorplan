@@ -396,6 +396,21 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.legs(outdoor ? WALNUT : DARK, w - 0.1, d - 0.08, 0.13);
       break;
     }
+    case 'sofa-bed': {
+      const c = color ?? '#6F7C8A';
+      // Slim arms and one long seat with the folded mattress in it
+      p.soft(c, [w, 0.2, d], [0, 0.22, 0]);
+      p.soft(c, [w, 0.5, 0.18], [0, 0.53, -d / 2 + 0.09]);
+      for (const s of [-1, 1]) p.soft(c, [0.1, 0.36, d], [s * (w / 2 - 0.05), 0.4, 0]);
+      p.soft('#EDE8DD', [w - 0.22, 0.07, d - 0.22], [0, 0.35, 0.08]);
+      p.soft(shade(c, 0.12), [w - 0.22, 0.13, d - 0.2], [0, 0.45, 0.09]);
+      for (const s of [-1, 1]) p.soft(shade(c, 0.12), [w / 2 - 0.13, 0.38, 0.17], [s * (w / 4 - 0.055), 0.69, -d / 2 + 0.26], [-0.16, 0, 0]);
+      // Bedding for the guests
+      p.soft('#F1EEE7', [0.5, 0.1, 0.36], [w / 2 - 0.42, 0.57, 0.16]);
+      p.soft('#8A9A83', [0.48, 0.06, 0.34], [w / 2 - 0.42, 0.65, 0.16]);
+      p.legs(DARK, w - 0.1, d - 0.08, 0.13);
+      break;
+    }
     case 'armchair': {
       const c = color ?? '#8A9A83';
       p.soft(c, [w - 0.1, 0.17, d - 0.12], [0, 0.4, 0.04]);
@@ -662,6 +677,31 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
       p.box(OAK, [0.18, 0.02, d - 0.04], [w * 0.14, height + 0.012, 0]);
       p.tube('#E9DFC9', 0.03, 0.03, 0.08, [w * 0.14, height + 0.062, -0.1]);
       p.soft('#8A9A83', [0.24, 0.05, 0.3], [w / 2 - 0.16, height + 0.03, 0.02]);
+      break;
+    }
+    case 'corner-bath': {
+      const height = 0.58;
+      const up: Vec3 = [-Math.PI / 2, 0, 0];
+      // The corner of the room is at the back left; the long front is cut off in a soft curve
+      const outline = <T extends THREE.Path>(path: T, by: number, r: number) => {
+        const [x0, x1] = [-w / 2 + by, w / 2 - by];
+        // Shapes are drawn with y towards the back
+        const [y1, y0] = [d / 2 - by, -d / 2 + by];
+        const [cx, cy] = [x0 + (x1 - x0) * 0.52, y1 - (y1 - y0) * 0.52];
+        path.moveTo(x0 + r, y1).lineTo(x1 - r, y1).quadraticCurveTo(x1, y1, x1, y1 - r).lineTo(x1, cy + r);
+        path.bezierCurveTo(x1, cy - 0.2 * d, cx + 0.2 * w, y0, cx - r, y0);
+        path.lineTo(x0 + r, y0).quadraticCurveTo(x0, y0, x0, y0 + r).lineTo(x0, y1 - r).quadraticCurveTo(x0, y1, x0 + r, y1);
+        return path;
+      };
+      const rim = outline(new THREE.Shape(), 0, 0.03);
+      rim.holes.push(outline(new THREE.Path(), 0.12, 0.16));
+      p.add(new THREE.ExtrudeGeometry(rim, { depth: height, bevelEnabled: false, curveSegments: 16 }), '#FAFAF8', [0, 0, 0], 'gloss', up);
+      p.add(new THREE.ShapeGeometry(outline(new THREE.Shape(), 0.1, 0.16), 16), '#A9D3E0', [0, 0.44, 0], 'gloss', up);
+      // Mixer in the corner, and a headrest for each of the two on either side of it
+      p.tube(BRASS, 0.018, 0.018, 0.2, [-w / 2 + 0.15, height + 0.1, -d / 2 + 0.15], 'metal');
+      p.box(BRASS, [0.03, 0.025, 0.2], [-w / 2 + 0.21, height + 0.19, -d / 2 + 0.21], 'metal', [0, Math.PI / 4, 0]);
+      p.soft('#E4E0D6', [0.07, 0.1, 0.32], [w / 2 - 0.1, height + 0.04, -d / 2 + 0.42]);
+      p.soft('#E4E0D6', [0.32, 0.1, 0.07], [-w / 2 + 0.42, height + 0.04, d / 2 - 0.1]);
       break;
     }
     case 'bath-shower': {
