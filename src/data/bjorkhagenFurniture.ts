@@ -67,14 +67,15 @@ const ROOMS: Record<string, Entry[]> = {
     ['armchair', 16.3, 9.2, 'e', undefined, undefined, RUST],
     ['side-table', 16.3, 9.85, 'e', 0.38],
     // Reading corner in the calm part of the room
-    ['bookcase', 13.5, 15.9, 'n', 1.7],
-    ['bookcase', 15.22, 15.9, 'n', 1.7],
-    ['round-rug', 14.0, 13.9, 's', 2.8, 2.8, INK],
-    ['armchair', 12.95, 14.0, 'e', undefined, undefined, '#C79A4B'],
-    ['armchair', 15.05, 14.0, 'w', undefined, undefined, '#C79A4B'],
-    ['side-table', 14.0, 14.0, 's', 0.55],
-    ['floor-lamp', 15.2, 15.0, 'n'],
-    ['pendant', 14.0, 13.9, 's', 0.6],
+    // Half a metre of wall on both sides, so that the shelves never hide the windows seen at an angle
+    ['bookcase', 13.825, 15.9, 'n', 1.3],
+    ['bookcase', 15.125, 15.9, 'n', 1.3],
+    ['round-rug', 14.4, 13.9, 's', 2.8, 2.8, INK],
+    ['armchair', 13.35, 14.0, 'e', undefined, undefined, '#C79A4B'],
+    ['armchair', 15.45, 14.0, 'w', undefined, undefined, '#C79A4B'],
+    ['side-table', 14.4, 14.0, 's', 0.55],
+    ['floor-lamp', 13.95, 15.15, 'n'],
+    ['pendant', 14.4, 13.9, 's', 0.6],
   ],
   'vb-hall': [
     ['rug', 4.9, 15.75, 'n', 1.1, 0.6, '#6B6660'],
@@ -125,7 +126,7 @@ const ROOMS: Record<string, Entry[]> = {
     // Hooks for towels inside the door from the pool
     ['coat-rack', 4.17, 4.68, 'e', 0.9],
     ['side-table', 6.0, 6.62, 'w', 0.4],
-    ['bookcase', 6.15, 7.7, 'w', 1.6],
+    ['bookcase', 6.15, 7.9, 'w', 1.6],
     ['picture', 4.08, 6.75, 'e', 0.9, undefined, NAVY],
     ['pendant', 5.2, 5.4, 's', 0.5],
     ['pendant', 5.2, 8.0, 's', 0.35],
@@ -159,8 +160,8 @@ const ROOMS: Record<string, Entry[]> = {
     ['pendant', 2.2, 5.3, 's', 0.45],
   ],
   'vb2-wic': [
-    ['open-wardrobe', 0.43, 9.98, 'e', 1.9],
-    ['open-wardrobe', 0.43, 13.3, 'e', 1.8],
+    ['open-wardrobe', 0.43, 9.88, 'e', 1.7],
+    ['open-wardrobe', 0.43, 13.4, 'e', 1.6],
     ['open-wardrobe', 2.05, 11.65, 'w', 1.65],
     ['open-wardrobe', 2.05, 13.35, 'w', 1.65],
     ['bench', 0.38, 11.66, 'e', 1.2, 0.42],
