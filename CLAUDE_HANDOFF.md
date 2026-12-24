@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 45, gives `ritstudio_projects_v45` / `ritstudio_active_id_v45`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 46, gives `ritstudio_projects_v46` / `ritstudio_active_id_v46`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -35,7 +35,7 @@
 - `FloorVoid.glazing: 'windows'` gives a row of smaller windows (`getVoidWindows`) instead of the tall glass front.
 - `Room.furniture` and `Terrace.furniture` (`Furnishing[]`) place furniture piece by piece: `x`/`y` is the centre from the room's NW corner, `facing` is where the front points. Kinds and standard sizes are in `src/utils/furnishings.ts`, the plan symbols in `src/components/FurnishingSymbol.tsx`, the 3D models in `src/utils/furnishings3d.ts` (all pieces on a floor are merged to one mesh per surface, keep it that way for phones). Rooms without the field get standard furniture from their type. The furniture of Villa Björkhagen is in `src/data/bjorkhagenFurniture.ts`, written in house coordinates.
 - Kitchen cabinets and appliances share one set of measurements at the top of `furnishings3d.ts` (0.6 m deep, fronts flush, same plinth, base top 0.9, tall and wall cabinets to 2.18). Place them edge to edge with backs and fronts in line, and close corners and gaps with `cabinet-end` / `tall-panel`. Only the kinds in `ROUND` (`furnishings.ts`) get their depth from their width.
-- No furniture may cover a window (requested by the user): desks and tall pieces stand by walls without windows, only low pieces under a sill. Windows above a worktop, sofa or outdoor kitchen get a higher `sill` instead.
+- No furniture may cover a window (requested by the user): desks and tall pieces stand by walls without windows, only low pieces under a sill, and tall pieces on the same wall keep a gap about as wide as they are deep, so that they do not hide the glass seen at an angle. Windows above a worktop, sofa or outdoor kitchen get a higher `sill` instead.
 - `getDiningSet` gives table size and seats: ten in large kitchens, otherwise six.
 - A floor-2 terrace may lie on the roof of a projecting ground floor. `getBalconyRails` puts railings only on edges that face neither the house nor another balcony.
 - U-turn stairs get their outer railing on `glassRailingSide`, i.e. the side that is not against a wall.
@@ -55,7 +55,7 @@
 - A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v45)
+## Current State of Villa Björkhagen (v46)
 - **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
 - Carport `tr-carport` (`x:-8.2..-2.2, y:11.4..22.0`, 63.6 m2, 4.6 m from the plot edge) with a drive to the road. The closed room at the back is a 27 m2 workshop (`storage: 5`, `storageLabel`) with a window, a rooflight and a 2.2 m double door; its furniture is in the garden's list. It needs a building permit. `carport3d.ts` builds it, `workshop3d.ts` the tools.
 - Outdoor stairs from the fire pit up to the jacuzzi: `stairs` on `vb2-veranda`, placed by `getTerraceStairs` (relative to the terrace). `getJacuzzi` places the tub; `jacuzziEnd` keeps it at the right end when the house is mirrored.
