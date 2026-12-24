@@ -110,7 +110,7 @@ const BJORKHAGEN = furnishBjorkhagen({
         { id: 'op-12b', side: 'west', type: 'window', offset: 1.45, width: 1.0 },
       ],
     },
-    // Västra flygeln (Allrum + Badrum med dusch + Sovrum 2)
+    // Västra flygeln (Allrum + Badrum med badkar och dusch + Sovrum 2)
     {
       id: 'vb-passage',
       name: 'Allrum',

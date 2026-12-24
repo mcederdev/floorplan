@@ -47,6 +47,7 @@ export const FURNISHINGS: Record<FurnishingKind, FurnishingSpec> = {
   toilet: { label: 'Toalett', width: 0.38, depth: 0.62, layer: 'floor' },
   vanity: { label: 'Kommod med spegel', width: 1.0, depth: 0.48, layer: 'floor' },
   shower: { label: 'Dusch', width: 0.9, depth: 0.9, layer: 'floor' },
+  bathtub: { label: 'Badkar', width: 1.7, depth: 0.7, layer: 'floor' },
   'towel-rail': { label: 'Handdukstork', width: 0.55, depth: 0.12, layer: 'wall' },
   'sauna-bench': { label: 'Bastulavar', width: 1.9, depth: 1.1, layer: 'floor' },
   'sauna-heater': { label: 'Bastuaggregat', width: 0.5, depth: 0.45, layer: 'floor' },
