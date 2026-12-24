@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { getSeats, type PlacedFurnishing } from './furnishings';
+import { getLadder, getSeats, type PlacedFurnishing } from './furnishings';
 import { Piece, mergePieces, shade, type Finish, type Vec3 } from './piece3d';
 import { addCar } from './carport3d';
 import { addTree } from './plants3d';
@@ -151,6 +151,79 @@ function addOven(p: Piece, w: number, d: number, y0: number, y1: number) {
 function addTap(p: Piece, x: number, y: number, z: number) {
   p.tube(BRASS, 0.012, 0.014, 0.28, [x, y + 0.14, z], 'metal');
   p.box(BRASS, [0.02, 0.02, 0.18], [x, y + 0.28, z + 0.08], 'metal');
+}
+
+/** Shelf pitch of a `library` that ends right under a ceiling */
+const getLibraryRows = (top: number) => {
+  const rows = Math.max(4, Math.round(top / 0.38));
+  return { rows, pitch: top / rows };
+};
+
+/**
+ * Bookshelves all the way up, with a ladder that rolls along a rail. Only what lies between the
+ * heights `from` and `to` is drawn, so that the part above the walls can follow the roof.
+ */
+function addLibrary(p: Piece, item: PlacedFurnishing, top: number, from: number, to: number, seed: number) {
+  const { width: w, depth: d } = item;
+  const { rows, pitch } = getLibraryRows(top);
+  const first = Math.round(from / pitch);
+  const last = Math.min(rows, Math.floor(to / pitch + 0.001));
+  const y0 = first * pitch;
+  const y1 = last * pitch;
+  const bays = Math.max(1, Math.round(w / 0.85));
+  const bw = (w - 0.03) / bays;
+  const mid = (y0 + y1) / 2;
+  const left = -w / 2 + 0.015;
+  p.box(shade(OAK, -0.25), [w, y1 - y0, 0.02], [0, mid, -d / 2 + 0.01]);
+  for (let i = 0; i <= bays; i++) p.box(OAK, [0.03, y1 - y0, d], [left + bw * i, mid, 0]);
+  if (first === 0) p.box(OAK, [w, 0.07, d - 0.02], [0, 0.035, 0]);
+  if (last === rows) p.box(OAK, [w, 0.03, d], [0, top - 0.015, 0]);
+  for (let s = first; s < last; s++) {
+    const y = s === 0 ? 0.07 : s * pitch;
+    p.box(OAK, [w, 0.028, d], [0, y, 0]);
+    for (let b = 0; b < bays; b++) {
+      const x0 = left + bw * b + 0.03;
+      const what = (seed + s * 3 + b * 5) % 7;
+      if (what === 1) {
+        p.tube(CLAY, 0.05, 0.07, 0.17, [x0 + bw * 0.25, y + 0.1, 0.02]);
+        p.box('#D8CBB6', [bw * 0.4, 0.2, 0.22], [x0 + bw * 0.64, y + 0.114, 0]);
+      } else {
+        addBooks(p, x0, x0 + bw * (what === 3 ? 0.55 : 0.92), y + 0.015, 0, seed + s * 2 + b);
+        if (what === 3) {
+          p.tube(WHITE, 0.05, 0.04, 0.08, [x0 + bw * 0.76, y + 0.055, 0.02], 'gloss');
+          p.ball(LEAVES[s % 3], 0.085, [x0 + bw * 0.76, y + 0.15, 0.02]);
+        }
+      }
+    }
+  }
+
+  // Rail along the front edge of a shelf, with brackets at the uprights
+  const railRow = Math.max(2, Math.min(rows - 1, Math.round((top * 0.74) / pitch)));
+  const railY = railRow * pitch;
+  const railZ = d / 2 + 0.07;
+  if (railY >= y0 && railY < y1) {
+    p.tube(DARK, 0.014, 0.014, w - 0.06, [0, railY, railZ], 'metal', [0, 0, Math.PI / 2]);
+    for (let i = 0; i <= bays; i++) p.box(DARK, [0.02, 0.02, 0.075], [left + bw * i, railY, d / 2 + 0.035], 'metal');
+  }
+
+  const { x, width, reach } = getLadder(item);
+  const footZ = d / 2 + reach;
+  const headY = railY + 0.16;
+  const slope = (footZ - railZ - 0.03) / railY;
+  const zAt = (y: number) => footZ - slope * y;
+  const lean = Math.atan(slope);
+  const s0 = Math.max(0.09, y0);
+  const s1 = Math.min(headY, y1);
+  if (s1 > s0) {
+    for (const side of [-1, 1]) {
+      p.box(WALNUT, [0.03, (s1 - s0) / Math.cos(lean), 0.075], [x + (side * width) / 2, (s0 + s1) / 2, zAt((s0 + s1) / 2)], 'matte', [-lean, 0, 0]);
+      if (first === 0) p.tube(DARK, 0.055, 0.055, 0.03, [x + (side * width) / 2, 0.055, footZ], 'metal', [0, 0, Math.PI / 2]);
+      if (railY >= y0 && railY < y1) p.box(DARK, [0.04, 0.09, 0.05], [x + (side * width) / 2, railY + 0.01, railZ], 'metal');
+    }
+    for (let y = 0.32; y < headY - 0.05; y += 0.29) {
+      if (y >= y0 && y < y1) p.box(WALNUT, [width - 0.03, 0.026, 0.085], [x, y, zAt(y)]);
+    }
+  }
 }
 
 function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
@@ -422,6 +495,23 @@ function buildPiece(item: PlacedFurnishing, ceiling: number): Piece {
             }
           }
         }
+      }
+      break;
+    }
+    case 'library':
+      addLibrary(p, item, ceiling, 0, ceiling, seed);
+      break;
+    case 'desk-screen': {
+      // Felt on both sides of the desks' back edges, on two feet
+      const felt = color ?? '#6E7F78';
+      p.soft(felt, [w, 0.86, d], [0, 0.85, 0]);
+      for (let i = 1; i < Math.round(w / 0.2); i++) {
+        const x = -w / 2 + (i * w) / Math.round(w / 0.2);
+        for (const s of [-1, 1]) p.box(shade(felt, -0.22), [0.006, 0.8, 0.003], [x, 0.85, s * (d / 2)]);
+      }
+      for (const s of [-1, 1]) {
+        p.box(DARK, [0.04, 0.44, 0.03], [s * (w / 2 - 0.2), 0.22, 0], 'metal');
+        p.box(DARK, [0.05, 0.015, 0.34], [s * (w / 2 - 0.2), 0.008, 0], 'metal');
       }
       break;
     }
@@ -940,4 +1030,18 @@ export function buildFurnishings(items: PlacedFurnishing[], baseY: number, ceili
       place: new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y),
     }))
   );
+}
+
+/** Shelves up to a sloping ceiling: the part that stands with the walls, and the part up in the roof */
+export function buildTallLibrary(item: PlacedFurnishing, baseY: number, ceiling: number, wallTop: number) {
+  const seed = Math.abs(Math.round(item.x * 10 + item.y * 7));
+  const { pitch } = getLibraryRows(ceiling);
+  const split = Math.floor(wallTop / pitch) * pitch;
+  const part = (from: number, to: number) => {
+    const piece = new Piece();
+    addLibrary(piece, item, ceiling, from, to, seed);
+    const place = new THREE.Matrix4().makeRotationY(TURN[item.facing]).setPosition(item.x, baseY, item.y);
+    return mergePieces([{ piece, place }]);
+  };
+  return { lower: part(0, split), upper: part(split, ceiling) };
 }

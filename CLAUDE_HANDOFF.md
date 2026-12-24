@@ -12,7 +12,7 @@
 
 ## Technical Conventions
 - Coordinate system: `x` = east, `y` = south (meters). Every `Opening` uses `{ id, side, type, offset, width }`.
-- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 48, gives `ritstudio_projects_v48` / `ritstudio_active_id_v48`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
+- Bump `STORAGE_VERSION` in `src/utils/projectStore.ts` (currently 49, gives `ritstudio_projects_v49` / `ritstudio_active_id_v49`) when editing `PRESET_PROJECTS[0]`. Projects the user has edited are carried over from the latest older version (`loadOlderProjects`).
 - Every view reads the house shape from `src/utils/geometry.ts` (`getShellRooms`, `getExteriorRuns`, `getRoofModel`, `getVoidGlazing`). Change the shape there, not in a single view.
 - 3D roof and furniture live in `src/utils/roof3d.ts` and `src/utils/furniture3d.ts`.
 - `src/utils/architectProject.ts` validates AI replies. Lists the AI leaves out (stairs, voids, stoves, terraces) are kept from the current house, and measurements keep centimeter precision.
@@ -59,7 +59,7 @@
 - A paved area that reaches the north or south edge of the plot is a drive, and 3D draws a road there.
 - In the plan the button Trädgård frames the whole plot.
 
-## Current State of Villa Björkhagen (v48)
+## Current State of Villa Björkhagen (v49)
 - **The template is turned half a turn.** `presets.ts`, `bjorkhagenFurniture.ts` and `bjorkhagenGarden.ts` keep the coordinates the house was first drawn in, and `turnProjectAround` turns the result, so the pool deck faces south in the app. All coordinates and compass directions below are the ones in the source files: in the app north is south and east is west, and a point `(x, y)` ends up at `(19 - x, 18.6 - y)`. Half a turn is within 0.3 h of the best angle for sun on the deck, summed over midsummer, equinox and winter solstice.
 - Carport `tr-carport` (`x:-8.2..-2.2, y:11.4..22.0`, 63.6 m2, 4.6 m from the plot edge) with a drive to the road. The closed room at the back is a 27 m2 workshop (`storage: 5`, `storageLabel`) with a window, a rooflight and a 2.2 m double door; its furniture is in the garden's list. It needs a building permit. `carport3d.ts` builds it, `workshop3d.ts` the tools.
 - Outdoor stairs from the fire pit up to the jacuzzi: `stairs` on `vb2-veranda`, placed by `getTerraceStairs` (relative to the terrace). `getJacuzzi` places the tub; `jacuzziEnd` keeps it at the right end when the house is mirrored.
@@ -69,6 +69,7 @@
 - Glass wall towards the terrace in two halves (`vb-glasvagg` `x:8.11..12.58`, `vb-glasvagg-ost` `x:12.82..17.29`, `y:7.7`, three panels each) with a load-bearing pillar between them. Each half slides away from the pillar into its own pocket (`x:6.4..8.11` in the kitchen, `x:17.29..19` behind the stove). A structural engineer must size the pillar and beams, and the pocket wall behind the stove needs fire protection.
 - Kitchen in L-form: tall units, sink and dishwasher along the south wall, with a low 2.6 m window (`op-5`, 1.0–1.4 m up) between the worktop and 2.74 m of wall cabinets, and a worktop with hob, oven and wine fridge towards the living room (`x:10.1..11.1, y:12.6..16.06`, bar stools on the living room side).
 - Skylights: five over kitchen/living room (through the void), two over `vb2-master`. Dining table for ten.
+- Office `vb2-room2` (requested by the user): two desks face to face with an acoustic screen (`desk-screen`) between them, centred on the window, and `library` shelves along the long wall all the way up to the ceiling (about 4.6 m) with a ladder on a rail (`getLadder`). The part above the walls is drawn in the roof group (`buildTallLibrary`), so it goes when the roof is hidden.
 - Dormer `tk-allrum` over `vb2-loft` above the sliding door, towards the entrance, after a photo from the user. It replaced two skylights, and the roof pitch went from 22 to 32 degrees to make room for it.
 - Balconies: `vb2-balcony-s` (`0..19.0, 14.4..16.2`, roof of the ground floor, along the whole entrance side with sliding doors from `vb2-master` and `vb2-loft`) and `vb2-veranda` (jacuzzi).
 - Removed per user request (do NOT re-add): hallway built-in wardrobe/bench, under-stair storage, old living room wood stove, freestanding TV wall in the living room.

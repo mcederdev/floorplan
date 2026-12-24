@@ -81,8 +81,8 @@ import {
   buildTable,
   type FurnitureMaterials,
 } from '../utils/furniture3d';
-import { getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
-import { buildFurnishings } from '../utils/furnishings3d';
+import { getFootprint, getFurnishings, type PlacedFurnishing } from '../utils/furnishings';
+import { buildFurnishings, buildTallLibrary } from '../utils/furnishings3d';
 import { getCarportParts, getDeckHeight } from '../utils/garden';
 import { formatClock, getSun, getSunShare, SEASONS, type Season } from '../utils/sun';
 import { buildDeck, buildGarden, buildGround, clearView, POOL_WATER } from '../utils/garden3d';
@@ -911,6 +911,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
       // Inner walls of the top storey go on up to the underside of a gable roof
       const topFloor = f2Rooms.length > 0 ? 2 : 1;
       const wallsToRoof: { horizontal: boolean; coord: number; from: number; to: number; thick: number }[] = [];
+      const partsInRoof: THREE.Object3D[] = [];
       const continueToRoof = (room: HouseProject['rooms'][number], side: WallSide, thick: number) => {
         if (room.floor !== topFloor || project.roofType !== 'gable') return;
         const horizontal = side === 'north' || side === 'south';
@@ -942,7 +943,20 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       const buildFloor = (rooms: HouseProject['rooms'], baseY: number, target: THREE.Group) => {
         const placed: PlacedFurnishing[] = rooms.flatMap(getFurnishings);
-        if (placed.length > 0) target.add(buildFurnishings(placed, baseY + 0.027, ceilingH - 0.03));
+        // Shelves that go up to the ceiling follow the open roof on the top storey
+        const isOpen = (f: PlacedFurnishing) => f.kind === 'library' && rooms[0].floor === topFloor && project.roofType === 'gable';
+        const standard = placed.filter((f) => !isOpen(f));
+        if (standard.length > 0) target.add(buildFurnishings(standard, baseY + 0.027, ceilingH - 0.03));
+        for (const f of placed.filter(isOpen)) {
+          const model = getRoofModel(project);
+          const { w, d } = getFootprint(f);
+          const under = Math.min(
+            ...[-1, 1].flatMap((sx) => [-1, 1].map((sy) => getRoofHeightAt(model, 'gable', f.x + (sx * w) / 2, f.y + (sy * d) / 2)))
+          );
+          const library = buildTallLibrary(f, baseY + 0.027, under - 0.17 - baseY, ceilingH - 0.03);
+          target.add(library.lower);
+          partsInRoof.push(library.upper);
+        }
         for (const room of rooms) {
           // Floor slab + interior finish
           const slabY = baseY === plinthH ? plinthH / 2 : baseY - floorSlabH / 2;
@@ -3266,6 +3280,7 @@ export const HouseViewer3D = forwardRef<HouseViewer3DHandle, HouseViewer3DProps>
 
       const effectiveShowRoof = storyFilter === 'all' && showRoof;
       showRoofRef.current = effectiveShowRoof;
+      for (const part of partsInRoof) roofGroup.add(part);
       roofGroup.position.y = cutawayCurrentRef.current * 5.2;
       roofGroup.visible = effectiveShowRoof && cutawayCurrentRef.current < 0.96;
       houseGroup.add(roofGroup);
