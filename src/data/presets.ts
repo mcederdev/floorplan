@@ -14,7 +14,7 @@ const BJORKHAGEN = furnishBjorkhagen({
   description:
     'Tvåplansvilla i L-form med stort kök och vardagsrum i helt öppen planlösning, L-format kök, en glasvägg mot altanen som går att öppna helt, trädgård med soldäck, inhägnad pool och utekök i söderläge, solskydd på glas och takfönster, lätt öppen trappa som svänger ner mot vardagsrummet, carport med verkstad, trappa från trädgården till jacuzzin, takfönster, balkong längs hela entrésidan, tv-vägg med soundbar, privat mastersvit med walk-in-closet, badrum, bastu med glasfönster mot takveranda på plan 2 samt öppen gallerikorridor med ryggåstak ända upp i nock.',
   roofType: 'gable',
-  roofPitchDeg: 22,
+  roofPitchDeg: 32,
   ceilingHeight: 2.7,
   facadeMaterial: 'black-timber',
   roofColor: '#2B2E33',
@@ -398,14 +398,12 @@ const BJORKHAGEN = furnishBjorkhagen({
     { id: 'tf-vard-1', x: 12.6, y: 8.45, width: 0.94, depth: 1.3 },
     { id: 'tf-vard-2', x: 14.4, y: 8.45, width: 0.94, depth: 1.3 },
     { id: 'tf-vard-3', x: 16.2, y: 8.45, width: 0.94, depth: 1.3 },
-    // Öppen yta på plan 2
-    { id: 'tf-allrum-1', x: 8.1, y: 11.35, width: 0.94, depth: 1.3 },
-    { id: 'tf-allrum-2', x: 9.7, y: 11.35, width: 0.94, depth: 1.3 },
     // Master sovrum
     { id: 'tf-master-1', x: 3.1, y: 12.2, width: 0.94, depth: 1.3 },
     { id: 'tf-master-2', x: 4.8, y: 12.2, width: 0.94, depth: 1.3 },
   ],
-  // På den fönsterlösa delen av vardagsrummets söderyttervägg
+  // Mitt över den öppna ytan på plan 2 och skjutdörren till balkongen
+  dormers: [{ id: 'tk-allrum', x: 8.0, y: 14.1, width: 2.7, facing: 'south', pitchDeg: 42 }],
   shading: { glassWalls: true, skylights: true, pergola: true },
   mediaWalls: [
     {

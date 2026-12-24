@@ -11,6 +11,7 @@ import type {
   Opening,
   Room,
   RoomType,
+  Dormer,
   Skylight,
   SunShading,
   Staircase,
@@ -158,7 +159,7 @@ export function sanitizeArchitectProject(
 
   /** Uses the architect's list when given, otherwise keeps what the current house has */
   const merge = <T extends { id: string }>(
-    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'glassWalls' | 'skylights' | 'terraces',
+    key: 'voids' | 'staircases' | 'fireplaces' | 'mediaWalls' | 'glassWalls' | 'skylights' | 'dormers' | 'terraces',
     max: number,
     clean: (item: Raw, idx: number, prev: T | undefined) => T
   ): T[] => {
@@ -277,6 +278,14 @@ export function sanitizeArchitectProject(
     id: text(s.id, `takfonster-${i}`),
     ...box({ width: 0.94, depth: 1.3, ...s }, 0.4, 3),
   }));
+  const dormers = merge<Dormer>('dormers', 6, (d, i, prev) => ({
+    id: text(d.id, `takkupa-${i}`),
+    x: meters(d.x, prev?.x ?? 0, -20, 40),
+    y: meters(d.y, prev?.y ?? 0, -20, 40),
+    width: meters(d.width, prev?.width ?? 2.7, 1.4, 5),
+    facing: oneOf(d.facing, ['north', 'south'], prev?.facing ?? 'south'),
+    pitchDeg: meters(d.pitchDeg, prev?.pitchDeg ?? 42, 20, 55),
+  }));
   const rawShading = isRaw(raw.shading) ? raw.shading : undefined;
   const shading: SunShading | undefined = rawShading
     ? {
@@ -333,6 +342,7 @@ export function sanitizeArchitectProject(
     garden,
     glassWalls,
     skylights,
+    dormers,
     shading,
     mediaWalls: mediaWalls.filter((m) => hasUpperFloor || m.floor === 1),
     updatedAt: new Date().toISOString(),

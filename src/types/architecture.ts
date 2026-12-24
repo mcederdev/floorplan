@@ -265,6 +265,19 @@ export interface Skylight {
   depth: number;
 }
 
+/** Dormer with a gable of its own (`takkupa`), on the north or south slope of a gable roof */
+export interface Dormer {
+  id: string;
+  /** West edge of the front, measured to the outside of the walls */
+  x: number;
+  /** Line of the front wall, measured to its outside */
+  y: number;
+  width: number;
+  facing: 'north' | 'south';
+  /** Slope of its own roof, steeper than the main roof */
+  pitchDeg: number;
+}
+
 /** Straight stairs with a landing at the top, along one end of a terrace on the upper floor */
 export interface TerraceStairs {
   /** North-west corner, from the north-west corner of the terrace */
@@ -369,6 +382,7 @@ export interface HouseProject {
   mediaWalls?: MediaWall[];
   glassWalls?: GlassWall[];
   skylights?: Skylight[];
+  dormers?: Dormer[];
   shading?: SunShading;
   updatedAt: string;
 }

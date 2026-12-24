@@ -8,6 +8,7 @@ import type {
   Opening,
   Room,
   RoomType,
+  Dormer,
   Skylight,
   Staircase,
   Terrace,
@@ -579,6 +580,7 @@ export function mirrorProjectHorizontally(project: HouseProject): HouseProject {
       pocket: w.pocket === 'west' ? ('east' as const) : ('west' as const),
     })),
     skylights: project.skylights?.map((s) => ({ ...s, x: flipX(s.x, s.width) })),
+    dormers: project.dormers?.map((d) => ({ ...d, x: flipX(d.x, d.width) })),
     mediaWalls: project.mediaWalls?.map((m) => ({
       ...m,
       x: flipX(m.x, 0),
@@ -648,6 +650,11 @@ export function mirrorProjectVertically(project: HouseProject): HouseProject {
       facing: w.facing === 'north' ? ('south' as const) : ('north' as const),
     })),
     skylights: project.skylights?.map((s) => ({ ...s, y: flipY(s.y, s.depth) })),
+    dormers: project.dormers?.map((d) => ({
+      ...d,
+      y: flipY(d.y, 0),
+      facing: d.facing === 'north' ? ('south' as const) : ('north' as const),
+    })),
     mediaWalls: project.mediaWalls?.map((m) => ({
       ...m,
       y: flipY(m.y, 0),
@@ -1254,4 +1261,52 @@ export function getSkylightHeights(
   // On a single slope opposite corners average to the height in the middle
   const flat = Math.abs(nw + se - 2 * middle) < 0.02 && Math.abs(ne + sw - 2 * middle) < 0.02;
   return inside && flat ? { nw, ne, sw, se } : null;
+}
+
+/** How far the roof of a dormer reaches out over its front and its side walls */
+export const DORMER_NOSE = 0.32;
+export const DORMER_EAVE = 0.22;
+
+/**
+ * Heights and lines of a dormer, or null when it does not fit the roof. Its ridge reaches the main
+ * ridge, so the width and the pitch decide how high its side walls are.
+ */
+export function getDormerShape(roof: RoofModel, roofType: HouseProject['roofType'], d: Dormer) {
+  const main = roof.wings[0];
+  if (!main || roofType !== 'gable' || main.ridgeAxis !== 'x') return null;
+  const dir = d.facing === 'south' ? 1 : -1;
+  const middle = (main.minY + main.maxY) / 2;
+  const slope = roof.rises[0] / (main.depth / 2 + roof.overhang);
+  const top = roof.eaveY + roof.rises[0];
+  const tan = Math.tan((d.pitchDeg * Math.PI) / 180);
+  const cx = d.x + d.width / 2;
+  const ridge = top - 0.07;
+  /** Main roof surface under the front wall */
+  const base = top - slope * (d.y - middle) * dir;
+  /** Height of the dormer roof at the outside of its side walls */
+  const plate = ridge - (d.width / 2) * tan;
+  const fits =
+    (d.y - middle) * dir < main.depth / 2 && plate > base + 0.1 && d.x > main.minX && d.x + d.width < main.maxX;
+  if (!fits) return null;
+  /** Height of the dormer roof at a point across it */
+  const roofAt = (x: number) => ridge - Math.abs(x - cx) * tan;
+  /** Where the main roof has reached a given height */
+  const meets = (h: number) => middle + (dir * (top - h)) / slope;
+
+  // Three windows side by side that follow the slope of the roof
+  const sill = base + 0.24;
+  const headAt = (x: number) => roofAt(x) - 0.3;
+  const half = d.width * 0.19;
+  const gap = 0.05;
+  const outer = Math.min(d.width / 2 - 0.26, (ridge - 0.3 - sill - 0.16) / tan);
+  const panes: [number, number][][] = [
+    [[cx - half, sill], [cx + half, sill], [cx + half, headAt(cx + half)], [cx - half, headAt(cx - half)]],
+  ];
+  if (outer > half + gap + 0.2) {
+    for (const s of [-1, 1]) {
+      const [a, b] = [cx + s * (half + gap), cx + s * outer];
+      panes.push([[a, sill], [b, sill], [b, headAt(b)], [a, headAt(a)]]);
+    }
+  }
+  return { dir, cx, ridge, base, plate, tan, roofAt, meets, panes };
 }
