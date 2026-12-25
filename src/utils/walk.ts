@@ -693,14 +693,24 @@ export function getTarget(map: WalkMap, eye: Walker, dir: Walker, isOpen: IsOpen
 export function getThingAhead(map: WalkMap, eye: Walker, dir: Walker): WalkThing | undefined {
   const seen: { thing: WalkThing; at: Walker; score: number }[] = [];
   for (const thing of map.things) {
-    const m = middle(thing);
-    const far = Math.hypot(m.x - eye.x, m.y - eye.y, (thing.z0 + thing.z1) / 2 - eye.z);
+    // Slats that are drawn aside hang beside the glass, and work from both places
+    const { idle = thing } = thing;
+    const box = {
+      ...thing,
+      x0: Math.min(thing.x0, idle.x0),
+      x1: Math.max(thing.x1, idle.x1),
+      y0: Math.min(thing.y0, idle.y0),
+      y1: Math.max(thing.y1, idle.y1),
+    };
+    const m = middle(box);
+    // The middle of a long row of slats can be far away when you stand at one end and look straight at it
+    const far = enter(box, eye, dir) ?? Math.hypot(m.x - eye.x, m.y - eye.y, (box.z0 + box.z1) / 2 - eye.z);
     if (far > 5) continue;
     const fit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     const at = {
-      x: fit(eye.x + dir.x * far, thing.x0, thing.x1),
-      y: fit(eye.y + dir.y * far, thing.y0, thing.y1),
-      z: fit(eye.z + dir.z * far, thing.z0, thing.z1),
+      x: fit(eye.x + dir.x * far, box.x0, box.x1),
+      y: fit(eye.y + dir.y * far, box.y0, box.y1),
+      z: fit(eye.z + dir.z * far, box.z0, box.z1),
     };
     const d = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z };
     const length = Math.hypot(d.x, d.y, d.z) || 1;

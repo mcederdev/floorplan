@@ -379,6 +379,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       pocket: 'west',
       pocketWidth: 1.71,
       panels: 3,
+      slats: true,
     },
     {
       id: 'vb-glasvagg-ost',
@@ -390,6 +391,7 @@ const BJORKHAGEN = furnishBjorkhagen({
       pocket: 'east',
       pocketWidth: 1.71,
       panels: 3,
+      slats: true,
     },
   ],
   skylights: [
