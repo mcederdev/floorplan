@@ -1,7 +1,9 @@
-import type { HouseProject, WallSide } from '../types/architecture';
+import type { GlassWall, HouseProject, WallSide } from '../types/architecture';
 import {
   GLASS_WALL_H,
+  getFireplaceShape,
   getFloorRooms,
+  getGlassPillars,
   getOpeningHeights,
   getOpeningWorldSegment,
   getPocketDepth,
@@ -33,6 +35,34 @@ export interface Cover {
   slats: number;
   thing: Thing;
 }
+
+/** Glass walls with slats. Those with only a pillar between them share one row of slats that passes the pillar. */
+function getSlatRows(project: HouseProject): GlassWall[][] {
+  const pillars = getGlassPillars(project);
+  const rows: GlassWall[][] = [];
+  for (const w of [...(project.glassWalls ?? [])].sort((a, b) => a.x - b.x)) {
+    if (!w.slats) continue;
+    const row = rows.find((r) => {
+      const prev = r[r.length - 1];
+      const end = prev.x + prev.width;
+      return (
+        prev.facing === w.facing &&
+        Math.abs(prev.y - w.y) < 0.05 &&
+        pillars.some((p) => Math.abs(p.x - end) < 0.01 && Math.abs(p.x + p.width - w.x) < 0.01)
+      );
+    });
+    if (row) row.push(w);
+    else rows.push([w]);
+  }
+  return rows;
+}
+
+/** Slats that are drawn aside must not hang by a stove */
+const isNearStove = (project: HouseProject, x: number, y: number) =>
+  (project.fireplaces ?? []).some((fp) => {
+    const { cornerX, cornerY } = getFireplaceShape(fp);
+    return fp.floor === 1 && Math.hypot(cornerX - x, cornerY - y) < 2.5;
+  });
 
 /** Every blind in the house. Shared by the 3D model and the walk. */
 export function getCovers(project: HouseProject): Cover[] {
@@ -92,23 +122,29 @@ export function getCovers(project: HouseProject): Cover[] {
       }
     }
   }
-  for (const w of project.glassWalls ?? []) {
-    if (!w.slats) continue;
-    const inward = w.facing === 'north' ? 1 : -1;
+  for (const row of getSlatRows(project)) {
+    const [first, last] = [row[0], row[row.length - 1]];
+    const inward = first.facing === 'north' ? 1 : -1;
+    const [from, to] = [first.x, last.x + last.width];
+    // In front of a wall that hides the glass, so that nothing stands in the view, and well away from a stove
+    const ends = [
+      ...(first.pocket === 'west' ? (['start'] as const) : []),
+      ...(last.pocket === 'east' ? (['end'] as const) : []),
+    ];
+    const clear = ends.find((end) => !isNearStove(project, end === 'start' ? from : to, first.y));
     add(
       {
-        id: w.id,
+        id: first.id,
         kind: 'slats',
         floor: 1,
-        side: w.facing,
-        line: w.y + inward * (getPocketDepth(w) + 0.09),
+        side: first.facing,
+        line: first.y + inward * (Math.max(...row.map(getPocketDepth)) + 0.09),
         z0: 0.045,
         z1: Math.min(GLASS_WALL_H + 0.05, project.ceilingHeight - 0.02),
       },
-      w.x,
-      w.x + w.width,
-      // In front of the wall that hides the glass, so that nothing stands in the view
-      w.pocket === 'west' ? 'start' : 'end'
+      from,
+      to,
+      clear ?? ends[0] ?? 'end'
     );
   }
   return covers;

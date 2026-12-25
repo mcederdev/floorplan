@@ -267,7 +267,7 @@ export interface GlassWall {
   pocket: 'west' | 'east';
   pocketWidth: number;
   panels: number;
-  /** Vertical slats on the inside, gathered in front of the pocket */
+  /** Vertical slats on the inside, gathered in front of a pocket. Walls beside the same pillar share one row. */
   slats?: boolean;
 }
 
